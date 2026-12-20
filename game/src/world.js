@@ -1,6 +1,6 @@
 // Kestrel Courier simulation: pure, deterministic, DOM-free. The renderer and the
 // Node test both drive this same step function, so what is tested is what is played.
-import { WORLD, LEGS, SCORE } from './config.js';
+import { WORLD, LEGS, SCORE, REFITS } from './config.js';
 import { makeRng, clamp, angleWrap, dist2d } from './random.js';
 
 // The archipelago: x east, z north, y altitude in metres. Heading 0 = north, clockwise.
@@ -27,13 +27,22 @@ export const RUNWAYS = {
 const ROUTES = [
   { start: 'Ternfield', end: 'Port Saffron',
     via: [[120, -1050, 90], [430, -700, 150], [700, -330, 190], [980, 60, 170], [1620, 300, 125], [1605, 545, 80]],
-    drops: [{ x: 620, z: -420, label: 'Gullspire beacon' }], dropAfter: 2 },
+    drops: [{ x: 620, z: -420, label: 'Gullspire beacon', after: 2 }] },
   { start: 'Port Saffron', end: 'Lantern Rock',
     via: [[1250, 1050, 110], [820, 1180, 150], [430, 1240, 120], [60, 1450, 170], [-330, 1620, 190], [-640, 1820, 150], [-860, 1960, 105], [-980, 2020, 70]],
-    drops: [{ x: 420, z: 1250, label: 'Brine Cay jetty' }, { x: -1050, z: 2050, label: 'Lantern Rock light' }], dropAfter: 2 },
+    drops: [{ x: 420, z: 1250, label: 'Brine Cay jetty', after: 2 }, { x: -1050, z: 2050, label: 'Lantern Rock light', after: 5 }] },
   { start: 'Lantern Rock', end: 'Ternfield',
     via: [[-1330, 1600, 140], [-1560, 1050, 200], [-1680, 430, 240], [-1500, -180, 210], [-1120, -620, 175], [-720, -860, 150], [-430, -1080, 120], [-230, -1280, 95], [-110, -1400, 70], [-40, -1460, 45]],
-    drops: [{ x: -1650, z: 350, label: 'Ember Isle forge' }, { x: -700, z: -850, label: 'Moth Island post' }], dropAfter: 2 },
+    drops: [{ x: -1650, z: 350, label: 'Ember Isle forge', after: 2 }, { x: -700, z: -850, label: 'Moth Island post', after: 7 }] },
+  { start: 'Ternfield', end: 'Lantern Rock',
+    via: [[-350, -1250, 110], [-700, -850, 160], [-1050, -350, 150], [-1350, 250, 185], [-1400, 900, 170], [-1250, 1500, 140], [-1120, 1850, 100], [-1060, 1980, 72]],
+    drops: [{ x: -700, z: -850, label: 'Moth Island lanterns', after: 1 }, { x: -1050, z: 2050, label: 'Lantern Rock light', after: 5 }] },
+  { start: 'Lantern Rock', end: 'Port Saffron',
+    via: [[-650, 1900, 130], [-200, 1650, 115], [200, 1400, 100], [650, 1250, 110], [1050, 1050, 120], [1350, 900, 100], [1480, 820, 78], [1530, 775, 62]],
+    drops: [{ x: 420, z: 1250, label: 'Brine Cay rescue supplies', after: 2 }, { x: 1550, z: 760, label: 'Port Saffron harbour mail', after: 5 }] },
+  { start: 'Port Saffron', end: 'Ternfield',
+    via: [[1750, 1200, 145], [2050, 1750, 235], [1750, 2150, 245], [1100, 1900, 205], [600, 1400, 185], [350, 800, 165], [620, 100, 175], [700, -330, 195], [430, -800, 145], [120, -1200, 95]],
+    drops: [{ x: 2100, z: 2050, label: 'Widow Peak lookout', after: 1 }, { x: 620, z: -420, label: 'Gullspire beacon', after: 7 }] },
 ];
 
 export function terrainHeight(x, z) {
@@ -51,7 +60,7 @@ export function terrainHeight(x, z) {
   return h;
 }
 
-export function createGame(seed = 7, legIndex = 0, carryScore = 0) {
+export function createGame(seed = 7, legIndex = 0, carryScore = 0, refitId = 'standard') {
   const leg = LEGS[legIndex];
   const route = ROUTES[legIndex];
   const rng = makeRng(seed * 1000 + legIndex * 77 + 13);
@@ -61,8 +70,7 @@ export function createGame(seed = 7, legIndex = 0, carryScore = 0) {
   const objectives = [];
   route.via.forEach(([x, z, y], i) => {
     objectives.push({ type: 'ring', x, y, z, r: 34, label: `Ring ${i + 1}/${route.via.length}`, done: false });
-    if (i === route.dropAfter && route.drops[0]) objectives.push({ type: 'drop', ...route.drops[0], y: 0, r: 95, done: false });
-    if (i === route.via.length - 3 && route.drops[1]) objectives.push({ type: 'drop', ...route.drops[1], y: 0, r: 95, done: false });
+    for (const d of route.drops) if (d.after === i) objectives.push({ type: 'drop', ...d, y: 0, r: 95, done: false });
   });
   objectives.push({ type: 'land', x: end.x, y: end.elev, z: end.z, r: 60, label: `Land at ${route.end}`, done: false });
 
@@ -78,16 +86,24 @@ export function createGame(seed = 7, legIndex = 0, carryScore = 0) {
       heading: rng() * Math.PI * 2, speed: 13 + rng() * 8, phase: rng() * 9, hit: false });
   }
 
+  // Ridge thermals (Leg 6): columns of rising air over the high ground.
+  const thermals = [];
+  for (let i = 0; i < (leg.thermalCount || 0); i++) {
+    const p = route.via[Math.min(route.via.length - 1, 1 + i * 3)];
+    thermals.push({ x: p[0], z: p[1], r: 300, strength: 5.5 });
+  }
+  const refit = REFITS.find((r) => r.id === refitId) || REFITS[0];
+
   const back = 150;
   return {
-    seed, legIndex, leg, route, objectives, storms, birds,
+    seed, legIndex, leg, route, objectives, storms, birds, thermals, refit, fog: leg.fog || 0,
     phase: 'takeoff',           // takeoff | flying | landed | crashed
     x: start.x - Math.sin(start.heading) * back,
     z: start.z - Math.cos(start.heading) * back,
     y: start.elev + 2,
     heading: start.heading, pitch: 0, roll: 0,
     speed: 0, throttle: 0, vspeed: 0,
-    fuel: leg.fuel, hull: WORLD.hullMax,
+    fuel: Math.min(WORLD.fuelCapacity, leg.fuel + refit.fuel), hull: WORLD.hullMax,
     cargo: route.drops.length, parcels: [],
     score: carryScore, legScore: 0, ringsHit: 0, dropsHit: 0,
     time: 0, timeOfDay: leg.timeOfDay,
@@ -95,6 +111,7 @@ export function createGame(seed = 7, legIndex = 0, carryScore = 0) {
     objectiveIndex: 0, stall: false, inStorm: false, shake: 0,
     message: `Throttle up (Shift) — take off from ${route.start}`, messageTime: 6,
     landingGrade: null, endReason: null, propAngle: 0, dropCooldown: 0, goAround: false,
+    centreRings: 0, bullseyes: 0, thermalTime: 0, stormTime: 0, inThermal: false,
   };
 }
 
@@ -109,7 +126,7 @@ function finishLanding(s, events) {
   const gentle = sink < 3.2 && Math.abs(s.roll) < 0.35;
   const pts = gentle ? SCORE.smoothLanding : SCORE.firmLanding;
   addScore(s, pts);
-  const par = 150 + s.legIndex * 60;
+  const par = [150, 210, 270, 230, 220, 300][s.legIndex] ?? 240;
   const timeBonus = Math.max(0, Math.round((par - s.time) * SCORE.timeBonusPerSecond));
   const hullBonus = Math.round(s.hull) * SCORE.hullPerPoint;
   const fuelBonus = Math.round(s.fuel) * SCORE.fuelPerPoint;
@@ -169,19 +186,26 @@ export function step(s, dt, input = {}) {
     }
   } else {
     // Flight model: throttle vs drag vs climb trade, stall, coordinated turn.
-    const targetSpeed = 14 + s.throttle * (WORLD.maxSpeed - 14) - Math.sin(s.pitch) * 38;
+    const topSpeed = WORLD.maxSpeed + s.refit.speed;
+    const targetSpeed = 14 + s.throttle * (topSpeed - 14) - Math.sin(s.pitch) * 38;
     s.speed += (targetSpeed - s.speed) * Math.min(1, dt * 0.55);
     s.stall = s.speed < WORLD.stallSpeed;
     const liftSink = s.stall ? (WORLD.stallSpeed - s.speed) * 0.55 : 0;
     s.vspeed = Math.sin(s.pitch) * s.speed * 0.82 - liftSink + (s.inStorm ? Math.sin(s.time * 7) * 4.5 : 0);
+    // Thermal lift: rising air adds climb without throttle (and saves fuel).
+    s.inThermal = false;
+    for (const t of s.thermals) {
+      const td = dist2d(s.x, s.z, t.x, t.z);
+      if (td < t.r && s.y < 340) { s.vspeed += t.strength * (1 - td / t.r); s.inThermal = true; s.thermalTime += dt; }
+    }
     s.heading = angleWrap(s.heading + Math.tan(s.roll) * 9.8 / Math.max(24, s.speed) * dt * 2.9);
     const windX = Math.sin(s.windDir) * windNow, windZ = Math.cos(s.windDir) * windNow;
     s.x += (Math.sin(s.heading) * s.speed + windX * 0.55) * dt;
     s.z += (Math.cos(s.heading) * s.speed + windZ * 0.55) * dt;
     s.y += s.vspeed * dt;
     if (s.y > WORLD.ceiling) { s.y = WORLD.ceiling; s.pitch = Math.min(s.pitch, 0); }
-    s.fuel = Math.max(0, s.fuel - dt * (0.10 + s.throttle * 0.38));
-    if (s.inStorm) { s.hull = Math.max(0, s.hull - dt * 0.7); s.shake = Math.min(1, s.shake + dt * 2); }
+    s.fuel = Math.max(0, s.fuel - dt * (0.10 + s.throttle * 0.38) * s.refit.burn);
+    if (s.inStorm) { s.stormTime += dt; s.hull = Math.max(0, s.hull - dt * 0.7 * s.refit.storm); s.shake = Math.min(1, s.shake + dt * 2); }
     else s.shake = Math.max(0, s.shake - dt * 1.5);
 
     // Parcel drop.
@@ -237,7 +261,7 @@ export function step(s, dt, input = {}) {
         if (d < obj.r) {
           const bull = d < 32;
           addScore(s, SCORE.drop + (bull ? SCORE.dropBullseye : 0));
-          s.dropsHit += 1; obj.done = true; s.objectiveIndex += 1;
+          s.dropsHit += 1; if (bull) s.bullseyes += 1; obj.done = true; s.objectiveIndex += 1;
           s.message = bull ? `Bullseye drop at ${obj.label}! +${SCORE.drop + SCORE.dropBullseye}` : `Delivered to ${obj.label} +${SCORE.drop}`;
           s.messageTime = 4; events.push('dropHit');
         } else {
@@ -256,7 +280,7 @@ export function step(s, dt, input = {}) {
     b.z += Math.cos(b.heading) * b.speed * dt;
     b.y += Math.sin(s.time * 1.3 + b.phase) * dt * 3;
     if (!b.hit && s.phase === 'flying' && Math.hypot(s.x - b.x, s.y - b.y, s.z - b.z) < 13) {
-      b.hit = true; s.hull = Math.max(0, s.hull - 14); s.shake = 1;
+      b.hit = true; s.hull = Math.max(0, s.hull - 14 * s.refit.storm); s.shake = 1;
       s.message = 'Bird strike! Hull damaged'; s.messageTime = 3.5; events.push('birdHit');
     }
   }
@@ -271,7 +295,7 @@ export function step(s, dt, input = {}) {
     if (d < obj.r) {
       const centre = d < 15;
       addScore(s, SCORE.ring + (centre ? SCORE.ringCentre : 0));
-      s.ringsHit += 1; obj.done = true; s.objectiveIndex += 1;
+      s.ringsHit += 1; if (centre) s.centreRings += 1; obj.done = true; s.objectiveIndex += 1;
       const next = currentObjective(s);
       s.message = centre ? `Dead centre! +${SCORE.ring + SCORE.ringCentre}` : `Ring threaded +${SCORE.ring}`;
       if (next && next.type === 'drop') s.message += ` — next: drop at ${next.label} (Space)`;

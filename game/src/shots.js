@@ -7,27 +7,33 @@ export function stageShot(name, seed = 7) {
     const s = createGame(seed, 0);
     Object.assign(s, { phase: 'flying', x: 60, y: 235, z: -760, heading: 0.62, pitch: 0.04, roll: 0.22,
       speed: 71, throttle: 0.74, timeOfDay: 0.3, objectiveIndex: 1, ringsHit: 1, score: 400, message: '', messageTime: 0 });
-    return { state: s, screen: 'title', selectedLeg: 0 };
+    return { state: s, screen: 'title', selectedLeg: 3,
+      badges: ['first-post', 'ring-master', 'bullseye', 'smooth', 'storm-rider', 'fuel-sipper', 'untouched'],
+      best: { score: 5102, grade: 'A', leg: 3 } };
   }
   if (name === 'storm') {
-    const s = createGame(seed, 2);
-    Object.assign(s, { phase: 'flying', x: -1420, y: 205, z: 60, heading: -0.62, pitch: 0.05, roll: -0.34,
-      speed: 68, throttle: 0.82, time: 74, objectiveIndex: 2, ringsHit: 2, score: 1450, legScore: 1450,
-      fuel: 63, hull: 71, inStorm: true, shake: 0.4, windSpeed: 9, gust: 5,
-      message: '⚠ Storm cell on the ridge — hull taking a beating', messageTime: 4 });
-    if (s.storms[0]) Object.assign(s.storms[0], { x: -1630, z: 420, r: 380 });
-    if (s.storms[1]) Object.assign(s.storms[1], { x: -1150, z: 700, r: 330 });
-    return { state: s, screen: 'playing', selectedLeg: 2 };
+    // Night Lantern Run in a storm cell: moon, stars, lit windows, rain streaks.
+    const s = createGame(seed, 3);
+    Object.assign(s, { phase: 'flying', x: -880, y: 175, z: -560, heading: -0.35, pitch: 0.05, roll: -0.3,
+      speed: 66, throttle: 0.82, time: 58, objectiveIndex: 3, ringsHit: 2, dropsHit: 1, score: 1980, legScore: 1980,
+      fuel: 71, hull: 84, inStorm: true, shake: 0.35, windSpeed: 7, gust: 4,
+      message: '⚠ Storm cell off Moth Island — hull taking a beating', messageTime: 4 });
+    if (s.storms[0]) Object.assign(s.storms[0], { x: -1150, z: -80, r: 380 });
+    return { state: s, screen: 'playing', selectedLeg: 3 };
   }
   if (name === 'grade') {
-    const s = createGame(seed, 0);
-    Object.assign(s, { phase: 'landed', x: 1550, y: 8, z: 760, heading: -0.5, pitch: 0, roll: 0,
-      speed: 0, throttle: 0, time: 96, timeOfDay: 0.36, objectiveIndex: s.objectives.length,
-      ringsHit: 6, dropsHit: 1, cargo: 0, fuel: 58, hull: 92, score: 4210, legScore: 4210, message: '', messageTime: 0,
-      landingGrade: { sink: 1.8, gentle: true, landingPts: 800, timeBonus: 216, hullBonus: 552, fuelBonus: 174,
-        total: 4210, rings: 6, drops: 1, grade: 'A' } });
+    // Leg 6 delivered: numbers from the measured seed-7 autopilot run.
+    const s = createGame(seed, 5);
+    Object.assign(s, { phase: 'landed', x: 0, y: 8, z: -1500, heading: 0, pitch: 0, roll: 0,
+      speed: 0, throttle: 0, time: 175, timeOfDay: 0.52, objectiveIndex: s.objectives.length,
+      ringsHit: 10, dropsHit: 2, cargo: 0, fuel: 28, hull: 84, score: 5138, legScore: 5138, message: '', messageTime: 0,
+      landingGrade: { sink: 1.6, gentle: true, landingPts: 800, timeBonus: 500, hullBonus: 504, fuelBonus: 84,
+        total: 5138, rings: 10, drops: 2, grade: 'A' } });
     s.objectives.forEach((o) => { o.done = true; });
-    return { state: s, screen: 'grade', selectedLeg: 0 };
+    return { state: s, screen: 'grade', selectedLeg: 5,
+      badges: ['first-post', 'ring-master', 'bullseye', 'smooth', 'storm-rider', 'fuel-sipper', 'untouched', 'night-owl', 'fog-runner', 'thermal', 'grand-circuit'],
+      freshBadges: ['thermal', 'grand-circuit'],
+      best: { score: 5138, grade: 'A', leg: 6 } };
   }
   // cover (default): chase view threading toward a ring over Gullspire at first light.
   const s = createGame(seed, 0);

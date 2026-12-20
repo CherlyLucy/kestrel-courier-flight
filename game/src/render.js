@@ -2,7 +2,8 @@
 // through a pinhole camera aligned with the aircraft heading; scenery is layered
 // far-to-near (sky, sea, islands, rings, aircraft) with a lit instrument HUD on top.
 import { ISLANDS, RUNWAYS, terrainHeight, currentObjective, landingGuidance } from './world.js';
-import { LEGS, KEYS_HELP } from './config.js';
+import { LEGS, KEYS_HELP, REFITS } from './config.js';
+import { BADGES, badgeName } from './badges.js';
 import { makeRng, clamp, lerp, angleWrap } from './random.js';
 
 // ---- deterministic decoration -------------------------------------------------
@@ -37,7 +38,7 @@ const STOPS = [
   { t: 0.3, skyTop: '#2e6fb7', skyMid: '#7db8dd', skyLow: '#dff0f2', sea: '#1f6f8b', seaHi: '#bfe8ef', sun: '#fff3c4', land: '#4c8a58', landDark: '#33603e', sand: '#f0dcab', fog: 'rgba(210,235,240,' },
   { t: 0.62, skyTop: '#2b7ac2', skyMid: '#8ec9e8', skyLow: '#eaf6f4', sea: '#207a96', seaHi: '#d2f2f2', sun: '#fff8d8', land: '#52945e', landDark: '#386845', sand: '#f2e0ae', fog: 'rgba(220,240,244,' },
   { t: 0.88, skyTop: '#2a2f63', skyMid: '#9c5a7d', skyLow: '#ff9e5e', sea: '#2c4a73', seaHi: '#ffb37a', sun: '#ffbe78', land: '#3a6248', landDark: '#274434', sand: '#e6c491', fog: 'rgba(255,158,94,' },
-  { t: 1.0, skyTop: '#141c3d', skyMid: '#4a4470', skyLow: '#c96f5e', sea: '#1d3557', seaHi: '#e08a63', sun: '#ffc490', land: '#2e4f3c', landDark: '#1f3829', sand: '#cdb088', fog: 'rgba(201,111,94,' },
+  { t: 1.0, skyTop: '#060b24', skyMid: '#16224a', skyLow: '#2c3a63', sea: '#10233f', seaHi: '#33507a', sun: '#e8efff', land: '#1d3529', landDark: '#12241b', sand: '#8a7a5c', fog: 'rgba(44,58,99,' },
 ];
 function hexRgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
 function mix(a, b, t) {
@@ -92,10 +93,34 @@ function drawSky(ctx, w, h, s, pal, cam) {
   const g = ctx.createLinearGradient(0, 0, 0, cam.horizon + h * 0.1);
   g.addColorStop(0, pal.skyTop); g.addColorStop(0.55, pal.skyMid); g.addColorStop(1, pal.skyLow);
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  // Night: deterministic stars (parallax by heading) and a pale moon.
+  if (s.timeOfDay > 0.9) {
+    const night = clamp((s.timeOfDay - 0.9) / 0.07, 0, 1);
+    const rng = makeRng(31337);
+    for (let i = 0; i < 170; i++) {
+      const a = rng() * Math.PI * 2, el = 0.06 + rng() * 0.85, tw = 0.35 + rng() * 0.65;
+      const rel = angleWrap(a - s.heading);
+      if (Math.abs(rel) > 1.35) continue;
+      const x = w / 2 + Math.tan(rel) * cam.focal, y = cam.horizon - Math.tan(el) * cam.focal * 0.8;
+      if (y < 4) continue;
+      ctx.globalAlpha = night * tw; ctx.fillStyle = '#eaf2ff';
+      ctx.fillRect(x, y, tw > 0.85 ? 2.4 : 1.4, tw > 0.85 ? 2.4 : 1.4);
+    }
+    ctx.globalAlpha = 1;
+    const mrel = angleWrap(0.7 - s.heading);
+    if (Math.abs(mrel) < 1.3) {
+      const mx = w / 2 + Math.tan(mrel) * cam.focal, my = cam.horizon - h * 0.34;
+      const mg = ctx.createRadialGradient(mx, my, 4, mx, my, h * 0.2);
+      mg.addColorStop(0, 'rgba(232,239,255,0.85)'); mg.addColorStop(0.18, 'rgba(180,200,255,0.28)'); mg.addColorStop(1, 'rgba(180,200,255,0)');
+      ctx.fillStyle = mg; ctx.fillRect(mx - h * 0.2, my - h * 0.2, h * 0.4, h * 0.4);
+      ctx.beginPath(); ctx.arc(mx, my, h * 0.032, 0, 7); ctx.fillStyle = '#eef3ff'; ctx.fill();
+      ctx.beginPath(); ctx.arc(mx + h * 0.014, my - h * 0.008, h * 0.027, 0, 7); ctx.fillStyle = pal.skyTop; ctx.fill();
+    }
+  }
   // Sun: azimuth fixed in the west, height follows time of day.
   const sunAz = -1.9, sunEl = Math.sin(clamp(s.timeOfDay, 0.02, 0.98) * Math.PI) * 0.62 + 0.04;
   const rel = angleWrap(sunAz - s.heading);
-  if (Math.abs(rel) < 1.5) {
+  if (Math.abs(rel) < 1.5 && s.timeOfDay < 0.93) {
     const sx = w / 2 + Math.tan(rel) * cam.focal, sy = cam.horizon - Math.tan(sunEl) * cam.focal * 0.72;
     const glow = ctx.createRadialGradient(sx, sy, 4, sx, sy, h * 0.42);
     glow.addColorStop(0, pal.sun); glow.addColorStop(0.12, pal.fog + '0.55)'); glow.addColorStop(1, pal.fog + '0)');
@@ -545,7 +570,7 @@ function drawHud(ctx, w, h, s, ui, time) {
   const headingDeg = ((s.heading * 180 / Math.PI) % 360 + 360) % 360;
   // Left flight panel.
   panel(ctx, 16, 16, 252, 198);
-  text(ctx, '✈ KESTREL KC-7', 32, 40, 15, '#ffd76a', 'left', 800);
+  text(ctx, `✈ KESTREL KC-7 · ${s.refit.name}`, 32, 40, 13.5, '#ffd76a', 'left', 800);
   text(ctx, `ALT  ${Math.max(0, Math.round(s.y))} m`, 32, 68, 21, '#ffffff', 'left', 800);
   text(ctx, `SPD  ${Math.round(s.speed * 3.6)} km/h`, 32, 94, 21, '#ffffff', 'left', 800);
   text(ctx, `HDG ${String(Math.round(headingDeg)).padStart(3, '0')}°`, 32, 118, 15, '#bfe9ff', 'left', 700);
@@ -597,6 +622,9 @@ function drawHud(ctx, w, h, s, ui, time) {
     panel(ctx, w / 2 - 320, h - 86, 640, 42, 0.66);
     text(ctx, s.message, w / 2, h - 65, 17, '#ffffff', 'center', 700);
     ctx.globalAlpha = 1;
+  }
+  if (s.inThermal && s.phase === 'flying') {
+    text(ctx, '↑ THERMAL LIFT — free climb', w / 2, h * 0.24, 19, '#ffe296', 'center', 900);
   }
   if (s.stall && s.phase === 'flying' && Math.sin(time * 8) > -0.2) {
     text(ctx, '⚠ STALL — nose down, add throttle', w / 2, h * 0.3, 24, '#ff7a5e', 'center', 900);
@@ -692,47 +720,72 @@ function drawMinimap(ctx, w, h, s, time) {
   ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(7, 8); ctx.lineTo(0, 4); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill();
   ctx.restore();
   ctx.restore();
-  text(ctx, 'CHART', x0 + 12, y0 + 16, 11, 'rgba(200,230,255,0.85)', 'left', 800);
+  text(ctx, s.fog > 0 ? 'CHART · FOG' : 'CHART', x0 + 12, y0 + 16, 11, 'rgba(200,230,255,0.85)', 'left', 800);
   text(ctx, 'N ↑', x0 + mw - 24, y0 + 16, 12, '#ffd76a', 'center', 800);
+}
+
+function drawThermals(ctx, s, cam, time) {
+  for (const t of s.thermals || []) {
+    const base = cam.project(t.x, 0, t.z), top = cam.project(t.x, 320, t.z);
+    if (!base || !top) continue;
+    const rw = Math.max(6, t.r * base.scale * 0.55);
+    const g = ctx.createLinearGradient(0, top.y, 0, base.y);
+    g.addColorStop(0, 'rgba(255,214,120,0)'); g.addColorStop(0.7, 'rgba(255,214,120,0.13)'); g.addColorStop(1, 'rgba(255,214,120,0.22)');
+    ctx.fillStyle = g; ctx.fillRect(base.x - rw, top.y, rw * 2, base.y - top.y);
+    // Rising motes show the lift direction.
+    ctx.fillStyle = 'rgba(255,226,150,0.75)';
+    for (let i = 0; i < 7; i++) {
+      const f = ((time * 0.14 + i / 7 + t.x * 0.001) % 1 + 1) % 1;
+      const y = base.y - f * (base.y - top.y);
+      const x = base.x + Math.sin(f * 9 + i * 2.4) * rw * 0.55;
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, 3.2 * base.scale), 0, 7); ctx.fill();
+    }
+    text(ctx, 'THERMAL ↑', base.x, top.y - 12, Math.max(11, 15 * base.scale), 'rgba(255,226,150,0.95)', 'center', 800);
+  }
 }
 
 // ---- overlays ------------------------------------------------------------------
 function dim(ctx, w, h, a = 0.45) { ctx.fillStyle = `rgba(6,14,28,${a})`; ctx.fillRect(0, 0, w, h); }
 function drawTitle(ctx, w, h, s, ui, time) {
   dim(ctx, w, h, 0.34);
-  const bob = Math.sin(time * 1.4) * 4;
-  text(ctx, 'KESTREL COURIER', w / 2, h * 0.16 + bob, Math.min(76, w * 0.062), '#ffffff', 'center', 900);
-  text(ctx, '—  A R C H I P E L A G O   A I R   P O S T  —', w / 2, h * 0.16 + 52 + bob, 19, '#ffd76a', 'center', 800);
-  text(ctx, 'Thread the sky-rings, drop the mail, beat the squalls — and land her gently.', w / 2, h * 0.16 + 86 + bob, 17, '#d9f1ff', 'center', 600);
-  // Leg cards.
-  const cardW = Math.min(340, w * 0.29), cardH = 168, gap = 18;
-  const totalW = cardW * 3 + gap * 2, x0 = w / 2 - totalW / 2, y0 = h * 0.4;
+  const bob = Math.sin(time * 1.4) * 3;
+  text(ctx, 'KESTREL COURIER', w / 2, h * 0.085 + bob, Math.min(64, w * 0.055), '#ffffff', 'center', 900);
+  text(ctx, '—  A R C H I P E L A G O   A I R   P O S T  —', w / 2, h * 0.085 + 44 + bob, 18, '#ffd76a', 'center', 800);
+  text(ctx, '6 mail legs · 50 sky-rings · 11 parcel drops · dawn, squall, dusk, night, fog & thermals', w / 2, h * 0.085 + 72 + bob, 16.5, '#d9f1ff', 'center', 700);
+  // Leg cards, 3 x 2.
+  const cardW = Math.min(368, w * 0.305), cardH = Math.min(122, h * 0.17), gap = 14;
+  const totalW = cardW * 3 + gap * 2, x0 = w / 2 - totalW / 2, y0 = h * 0.235;
   LEGS.forEach((leg, i) => {
-    const x = x0 + i * (cardW + gap), sel = ui.selectedLeg === i;
-    panel(ctx, x, y0, cardW, cardH, sel ? 0.82 : 0.58);
-    if (sel) { rr(ctx, x, y0, cardW, cardH, 12); ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3; ctx.stroke(); }
-    text(ctx, leg.name, x + 18, y0 + 30, 18, sel ? '#ffd76a' : '#ffffff', 'left', 800);
-    text(ctx, leg.route, x + 18, y0 + 56, 13, '#bfe9ff', 'left', 700);
-    // Wrap blurb.
-    const words = leg.blurb.split(' '); let line = '', ly = y0 + 84;
-    ctx.font = '500 13.5px "Segoe UI", system-ui, sans-serif';
+    const x = x0 + (i % 3) * (cardW + gap), y = y0 + Math.floor(i / 3) * (cardH + gap);
+    const sel = ui.selectedLeg === i;
+    panel(ctx, x, y, cardW, cardH, sel ? 0.85 : 0.58);
+    if (sel) { rr(ctx, x, y, cardW, cardH, 12); ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3; ctx.stroke(); }
+    text(ctx, leg.name, x + 16, y + 22, 16.5, sel ? '#ffd76a' : '#ffffff', 'left', 800);
+    text(ctx, leg.route, x + 16, y + 44, 12, '#bfe9ff', 'left', 700);
+    const words = leg.blurb.split(' '); let line = '', ly = y + 66;
+    ctx.font = '500 12.5px "Segoe UI", system-ui, sans-serif';
     for (const word of words) {
-      if (ctx.measureText(line + word).width > cardW - 36) { text(ctx, line, x + 18, ly, 13.5, '#e6f3ff', 'left', 500); ly += 19; line = ''; }
+      if (ctx.measureText(line + word).width > cardW - 32) { text(ctx, line, x + 16, ly, 12.5, '#e6f3ff', 'left', 500); ly += 17; line = ''; if (ly > y + cardH - 14) break; }
       line += word + ' ';
     }
-    if (line) text(ctx, line, x + 18, ly, 13.5, '#e6f3ff', 'left', 500);
-    text(ctx, `Press ${i + 1}`, x + cardW - 18, y0 + cardH - 20, 13, sel ? '#ffd76a' : 'rgba(200,230,255,0.7)', 'right', 800);
+    if (line && ly <= y + cardH - 12) text(ctx, line, x + 16, ly, 12.5, '#e6f3ff', 'left', 500);
+    text(ctx, `${i + 1}`, x + cardW - 16, y + 22, 15, sel ? '#ffd76a' : 'rgba(200,230,255,0.65)', 'right', 900);
   });
-  panel(ctx, w / 2 - 430, h * 0.4 + cardH + 22, 860, 92, 0.6);
-  text(ctx, '↑↓←→ / WASD  fly (pull ↓ to climb)    ·    Shift/Ctrl  throttle    ·    Space  drop parcel / brake', w / 2, h * 0.4 + cardH + 48, 16, '#ffffff', 'center', 700);
-  text(ctx, 'Mouse hold = steer   ·   P pause   ·   H help   ·   M mute   ·   R restart', w / 2, h * 0.4 + cardH + 76, 15, '#bfe9ff', 'center', 600);
-  if (ui.best) {
-    text(ctx, `★ BEST LEG  ${ui.best.score} pts · GRADE ${ui.best.grade} · LEG ${ui.best.leg}`,
-      w / 2, h * 0.4 + cardH + 118, 15, '#ffe9a8', 'center', 800);
-  }
+  const below = y0 + cardH * 2 + gap + 16;
+  const refit = REFITS.find((r) => r.id === ui.refit) || REFITS[0];
+  panel(ctx, w / 2 - 470, below, 940, 84, 0.62);
+  text(ctx, '↑↓←→ / WASD fly (pull ↓ to climb)  ·  Shift/Ctrl throttle  ·  Space drop parcel  ·  1–6 pick leg', w / 2, below + 22, 15.5, '#ffffff', 'center', 700);
+  text(ctx, `Q refit: ${refit.name} (${refit.desc})   ·   Mouse hold steer   ·   P pause   ·   H help   ·   M mute`, w / 2, below + 48, 15, '#ffd76a', 'center', 700);
+  const badgeCount = (ui.badges || []).length;
+  const extras = [
+    ui.best ? `★ BEST LEG ${ui.best.score} pts · GRADE ${ui.best.grade} · LEG ${ui.best.leg}` : null,
+    `🏅 BADGES ${badgeCount}/${BADGES.length}`,
+  ].filter(Boolean).join('    ·    ');
+  text(ctx, extras, w / 2, below + 72, 14, '#ffe9a8', 'center', 800);
   const pulse = 0.75 + Math.sin(time * 3.4) * 0.25;
+  panel(ctx, w / 2 - 220, below + 90, 440, 46, 0.72);
   ctx.globalAlpha = pulse;
-  text(ctx, '▶  Press ENTER to take off', w / 2, h * 0.4 + cardH + 148, 26, '#ffd76a', 'center', 900);
+  text(ctx, '▶  Press ENTER to take off', w / 2, below + 113, 25, '#ffd76a', 'center', 900);
   ctx.globalAlpha = 1;
 }
 function drawHelp(ctx, w, h) {
@@ -743,12 +796,13 @@ function drawHelp(ctx, w, h) {
     'Take off, thread every glowing ring in order, drop parcels',
     'over the amber beacons (lead the target — parcels drift),',
     'then land on the green-marked strip, slow and shallow.',
-    'Storm cells shake the hull apart; birds cost 14 hull;',
+    'Storm cells shake the hull apart; birds cost hull;',
+    'night, fog and ridge thermals change the flying;',
     'fuel burns with throttle. Smooth landings pay best.',
   ];
   lines.forEach((l, i) => text(ctx, l, w / 2, h / 2 - 186 + i * 24, 16, '#e6f3ff', 'center', 500));
   KEYS_HELP.forEach(([k, v], i) => {
-    const y = h / 2 - 52 + i * 27;
+    const y = h / 2 - 58 + i * 25;
     text(ctx, k, w / 2 - 40, y, 15, '#ffd76a', 'right', 800);
     text(ctx, v, w / 2 - 18, y, 15, '#ffffff', 'left', 600);
   });
@@ -757,7 +811,7 @@ function drawHelp(ctx, w, h) {
 function drawGrade(ctx, w, h, s, ui) {
   dim(ctx, w, h, 0.42);
   const g = s.landingGrade;
-  panel(ctx, w / 2 - 320, h / 2 - 262, 640, 524, 0.9);
+  panel(ctx, w / 2 - 340, h / 2 - 272, 680, 552, 0.9);
   text(ctx, '✉  MAIL DELIVERED', w / 2, h / 2 - 218, 34, '#7dffb0', 'center', 900);
   text(ctx, `${s.leg.name} · ${s.leg.route}`, w / 2, h / 2 - 180, 16, '#bfe9ff', 'center', 700);
   // Grade stamp.
@@ -782,11 +836,13 @@ function drawGrade(ctx, w, h, s, ui) {
     text(ctx, k, w / 2 - 260, y, last ? 19 : 17, last ? '#ffd76a' : '#e6f3ff', 'left', last ? 800 : 600);
     text(ctx, v, w / 2 + 130, y, last ? 21 : 17, '#ffffff', 'right', 800);
   });
-  if (ui.newBest) text(ctx, '★ NEW BEST LEG! ★', w / 2, h / 2 + 168, 20, '#ffd76a', 'center', 900);
-  else if (ui.best) text(ctx, `Best leg: ${ui.best.score} pts · grade ${ui.best.grade}`, w / 2, h / 2 + 168, 14, '#bfe9ff', 'center', 700);
-  const next = s.legIndex < 2 ? `Press ENTER for ${LEGS[s.legIndex + 1].name}` : 'Route complete! Press ENTER to fly the dawn post again';
-  text(ctx, next, w / 2, h / 2 + 196, 19, '#ffd76a', 'center', 800);
-  text(ctx, 'R replay leg · T title', w / 2, h / 2 + 228, 14, '#bfe9ff', 'center', 600);
+  if (ui.newBest) text(ctx, '★ NEW BEST LEG! ★', w / 2, h / 2 + 162, 19, '#ffd76a', 'center', 900);
+  else if (ui.best) text(ctx, `Best leg: ${ui.best.score} pts · grade ${ui.best.grade}`, w / 2, h / 2 + 162, 14, '#bfe9ff', 'center', 700);
+  const fresh = ui.freshBadges || [];
+  if (fresh.length) text(ctx, `🏅 New badge${fresh.length > 1 ? 's' : ''}: ${fresh.map(badgeName).join(' · ')}  (${(ui.badges || []).length}/${BADGES.length})`, w / 2, h / 2 + 188, 15.5, '#ffe9a8', 'center', 800);
+  const next = s.legIndex < LEGS.length - 1 ? `Press ENTER for ${LEGS[s.legIndex + 1].name}` : 'All 6 legs flown! Press ENTER to fly the dawn post again';
+  text(ctx, next, w / 2, h / 2 + 216, 18, '#ffd76a', 'center', 800);
+  text(ctx, 'R replay leg · T title', w / 2, h / 2 + 244, 14, '#bfe9ff', 'center', 600);
 }
 function drawCrashed(ctx, w, h, s) {
   dim(ctx, w, h, 0.55);
@@ -840,6 +896,7 @@ export function render(ctx, w, h, s, ui, time) {
   for (const { isl, idx } of islandsByDist) drawIsland(ctx, w, h, s, pal, cam, isl, idx, time);
   for (const rw of Object.values(RUNWAYS)) drawRunway(ctx, s, cam, rw, time);
   for (const cell of s.storms) drawStorm(ctx, w, h, s, cam, cell, time);
+  drawThermals(ctx, s, cam, time);
   drawObjectives(ctx, w, h, s, cam, time);
   drawPlane(ctx, w, h, s, cam, time);
   ctx.restore();
@@ -857,6 +914,14 @@ export function render(ctx, w, h, s, ui, time) {
   const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.78);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(4,10,22,0.34)');
   ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+  // Sea fog (Leg 5): thickens toward the horizon, thins overhead.
+  if (s.fog > 0) {
+    const fg = ctx.createLinearGradient(0, h * 0.18, 0, h);
+    fg.addColorStop(0, `rgba(214,228,236,${s.fog * 0.34})`);
+    fg.addColorStop(0.55, `rgba(214,228,236,${s.fog * 0.52})`);
+    fg.addColorStop(1, `rgba(200,218,230,${s.fog * 0.3})`);
+    ctx.fillStyle = fg; ctx.fillRect(0, 0, w, h);
+  }
 
   if (ui.screen !== 'title') drawHud(ctx, w, h, s, ui, time);
   if (ui.touch && ui.screen === 'playing') drawTouch(ctx, w, h);

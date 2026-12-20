@@ -5,7 +5,9 @@ import { render, touchButtons } from './render.js';
 import { Input } from './input.js';
 import { SoundBank } from './audio.js';
 import { stageShot } from './shots.js';
-import { loadBest, recordLeg } from './records.js';
+import { loadBest, recordLeg, loadBadges, recordBadges } from './records.js';
+import { evaluateBadges } from './badges.js';
+import { REFITS, LEGS } from './config.js';
 
 const canvas = document.getElementById('game');
 const statusEl = document.getElementById('status');
@@ -14,27 +16,31 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 7;
 const shot = params.get('shot');
 
-let state, screen = 'title', selectedLeg = 0, campaignScore = 0;
+let state, screen = 'title', selectedLeg = 0, campaignScore = 0, refitId = 'standard';
 const sound = new SoundBank();
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-const ui = { screen, selectedLeg, muted: false, best: loadBest(storage), newBest: false, touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
+const ui = { screen, selectedLeg, muted: false, best: loadBest(storage), newBest: false, refit: refitId, badges: loadBadges(storage), freshBadges: [], touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
 
 function attractState(leg) {
-  const s = createGame(seed, leg);
-  Object.assign(s, { phase: 'flying', x: 120, y: 165, z: -920, heading: 0.55, speed: 70, throttle: 0.74, message: '', messageTime: 0 });
-  if (leg > 0) { s.x = 900; s.z = 500; s.heading = -0.9; }
+  const s = createGame(seed, leg, 0, refitId);
+  const a = s.route.via[0], b = s.route.via[Math.min(2, s.route.via.length - 1)];
+  Object.assign(s, { phase: 'flying', x: a[0], y: a[2] + 25, z: a[1], heading: Math.atan2(b[0] - a[0], b[1] - a[1]),
+    speed: 70, throttle: 0.74, message: '', messageTime: 0, objectiveIndex: 1 });
   return s;
 }
 function startLeg(leg, carry = 0) {
-  state = createGame(seed, leg, carry);
+  state = createGame(seed, leg, carry, refitId);
   campaignScore = carry;
-  ui.newBest = false;
+  ui.newBest = false; ui.freshBadges = [];
   screen = 'playing';
   statusEl.textContent = `${state.leg.name}. ${state.leg.blurb}`;
 }
 if (shot) {
   const staged = stageShot(shot, seed);
   state = staged.state; screen = staged.screen; selectedLeg = staged.selectedLeg;
+  if (staged.badges) ui.badges = staged.badges;
+  if (staged.freshBadges) ui.freshBadges = staged.freshBadges;
+  if (staged.best) ui.best = staged.best;
 } else {
   state = attractState(0);
 }
@@ -43,7 +49,11 @@ function onAction(key) {
   sound.ensure();
   if (shot) return;
   if (screen === 'title') {
-    if (key === '1' || key === '2' || key === '3') { selectedLeg = Number(key) - 1; state = attractState(selectedLeg); }
+    if (['1','2','3','4','5','6'].includes(key)) { selectedLeg = Number(key) - 1; state = attractState(selectedLeg); }
+    else if (key === 'q') {
+      const i = REFITS.findIndex((r) => r.id === refitId);
+      refitId = REFITS[(i + 1) % REFITS.length].id; ui.refit = refitId; state = attractState(selectedLeg);
+    }
     else if (key === 'enter' || key === ' ') startLeg(selectedLeg, 0);
     else if (key === 'h') screen = 'help';
   } else if (screen === 'playing') {
@@ -59,7 +69,7 @@ function onAction(key) {
     if (key === 'h' || key === 'escape' || key === 'enter') screen = state.phase === 'takeoff' && state.time === 0 ? 'title' : 'playing';
   } else if (screen === 'grade') {
     if (key === 'enter') {
-      if (state.legIndex < 2) startLeg(state.legIndex + 1, state.score);
+      if (state.legIndex < LEGS.length - 1) startLeg(state.legIndex + 1, state.score);
       else startLeg(0, 0);
     } else if (key === 'r') startLeg(state.legIndex, campaignScore);
     else if (key === 't') { screen = 'title'; selectedLeg = 0; state = attractState(0); }
@@ -129,6 +139,8 @@ function frame(now) {
         screen = 'grade';
         const rec = recordLeg(storage, { score: state.legScore, grade: state.landingGrade.grade, leg: state.legIndex + 1 });
         ui.best = rec.best; ui.newBest = rec.isNew;
+        const brec = recordBadges(storage, evaluateBadges(state));
+        ui.badges = brec.badges; ui.freshBadges = brec.fresh;
         statusEl.textContent = `Mail delivered. Grade ${state.landingGrade.grade}, score ${state.score}.`;
       }
       if (screen === 'playing' && state.phase === 'crashed') {
@@ -138,7 +150,7 @@ function frame(now) {
     }
   }
   sound.update(state.throttle, state.speed, state.inStorm, screen === 'playing');
-  ui.screen = screen; ui.selectedLeg = selectedLeg;
+  ui.screen = screen; ui.selectedLeg = selectedLeg; ui.refit = refitId;
   render(ctx, innerWidth, innerHeight, state, ui, time);
 }
 requestAnimationFrame(frame);

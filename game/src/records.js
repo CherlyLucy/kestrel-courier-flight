@@ -21,3 +21,22 @@ export function recordLeg(storage, { score, grade, leg }) {
   try { if (storage) storage.setItem(KEY, JSON.stringify(best)); } catch { /* storage unavailable */ }
   return { best, isNew: true };
 }
+
+const BADGE_KEY = 'kestrel-courier.badges.v1';
+
+export function loadBadges(storage) {
+  try {
+    const raw = storage && storage.getItem(BADGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch { return []; }
+}
+
+/** Merge newly earned badge ids; returns { badges, fresh } (fresh = first time). */
+export function recordBadges(storage, earned) {
+  const prev = loadBadges(storage);
+  const fresh = earned.filter((id) => !prev.includes(id));
+  const badges = [...prev, ...fresh];
+  try { if (storage && fresh.length) storage.setItem(BADGE_KEY, JSON.stringify(badges)); } catch { /* ignore */ }
+  return { badges, fresh };
+}
