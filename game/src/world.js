@@ -1,0 +1,315 @@
+// Kestrel Courier simulation: pure, deterministic, DOM-free. The renderer and the
+// Node test both drive this same step function, so what is tested is what is played.
+import { WORLD, LEGS, SCORE } from './config.js';
+import { makeRng, clamp, angleWrap, dist2d } from './random.js';
+
+// The archipelago: x east, z north, y altitude in metres. Heading 0 = north, clockwise.
+export const ISLANDS = [
+  { name: 'Ternfield',    x: 0,     z: -1500, r: 520, h: 46,  kind: 'airfield' },
+  { name: 'Gullspire',    x: 620,   z: -420,  r: 380, h: 128, kind: 'peak' },
+  { name: 'Port Saffron', x: 1550,  z: 760,   r: 560, h: 58,  kind: 'harbour' },
+  { name: 'Brine Cay',    x: 420,   z: 1250,  r: 300, h: 34,  kind: 'cay' },
+  { name: 'Lantern Rock', x: -1050, z: 2050,  r: 460, h: 96, kind: 'lighthouse' },
+  { name: 'Ember Isle',   x: -1650, z: 350,   r: 600, h: 182, kind: 'volcano' },
+  { name: 'Moth Island',  x: -700,  z: -850,  r: 340, h: 70,  kind: 'forest' },
+  { name: 'Kelp Shallows',x: 1150,  z: -1250, r: 420, h: 16,  kind: 'cay' },
+  { name: 'Widow Peak',   x: 2100,  z: 2050,  r: 520, h: 208, kind: 'peak' },
+  { name: 'Little Anvil', x: -2100, z: -300,  r: 380, h: 95,  kind: 'forest' },
+];
+
+// Runways sit on flat aprons at elevation 6 m. heading = direction of take-off/landing run.
+export const RUNWAYS = {
+  Ternfield:    { island: 'Ternfield',    x: 0,     z: -1500, heading: 0,            len: 460, wid: 34, elev: 6 },
+  'Port Saffron': { island: 'Port Saffron', x: 1550, z: 760,   heading: -0.5,         len: 460, wid: 34, elev: 6 },
+  'Lantern Rock': { island: 'Lantern Rock', x: -1050, z: 2050, heading: 2.35,         len: 440, wid: 34, elev: 6 },
+};
+
+const ROUTES = [
+  { start: 'Ternfield', end: 'Port Saffron',
+    via: [[120, -1050, 90], [430, -700, 150], [700, -330, 190], [980, 60, 170], [1620, 300, 125], [1605, 545, 80]],
+    drops: [{ x: 620, z: -420, label: 'Gullspire beacon' }], dropAfter: 2 },
+  { start: 'Port Saffron', end: 'Lantern Rock',
+    via: [[1250, 1050, 110], [820, 1180, 150], [430, 1240, 120], [60, 1450, 170], [-330, 1620, 190], [-640, 1820, 150], [-860, 1960, 105], [-980, 2020, 70]],
+    drops: [{ x: 420, z: 1250, label: 'Brine Cay jetty' }, { x: -1050, z: 2050, label: 'Lantern Rock light' }], dropAfter: 2 },
+  { start: 'Lantern Rock', end: 'Ternfield',
+    via: [[-1330, 1600, 140], [-1560, 1050, 200], [-1680, 430, 240], [-1500, -180, 210], [-1120, -620, 175], [-720, -860, 150], [-430, -1080, 120], [-230, -1280, 95], [-110, -1400, 70], [-40, -1460, 45]],
+    drops: [{ x: -1650, z: 350, label: 'Ember Isle forge' }, { x: -700, z: -850, label: 'Moth Island post' }], dropAfter: 2 },
+];
+
+export function terrainHeight(x, z) {
+  for (const rw of Object.values(RUNWAYS)) {
+    const dx = x - rw.x, dz = z - rw.z;
+    const along = dx * Math.sin(rw.heading) + dz * Math.cos(rw.heading);
+    const across = dx * Math.cos(rw.heading) - dz * Math.sin(rw.heading);
+    if (Math.abs(along) < rw.len / 2 + 280 && Math.abs(across) < rw.wid / 2 + 150) return rw.elev;
+  }
+  let h = 0;
+  for (const isl of ISLANDS) {
+    const d = dist2d(x, z, isl.x, isl.z);
+    if (d < isl.r * 1.6) { const q = d / (isl.r * 0.62); h = Math.max(h, isl.h * Math.exp(-(q * q))); }
+  }
+  return h;
+}
+
+export function createGame(seed = 7, legIndex = 0, carryScore = 0) {
+  const leg = LEGS[legIndex];
+  const route = ROUTES[legIndex];
+  const rng = makeRng(seed * 1000 + legIndex * 77 + 13);
+  const start = RUNWAYS[route.start];
+  const end = RUNWAYS[route.end];
+
+  const objectives = [];
+  route.via.forEach(([x, z, y], i) => {
+    objectives.push({ type: 'ring', x, y, z, r: 34, label: `Ring ${i + 1}/${route.via.length}`, done: false });
+    if (i === route.dropAfter && route.drops[0]) objectives.push({ type: 'drop', ...route.drops[0], y: 0, r: 95, done: false });
+    if (i === route.via.length - 3 && route.drops[1]) objectives.push({ type: 'drop', ...route.drops[1], y: 0, r: 95, done: false });
+  });
+  objectives.push({ type: 'land', x: end.x, y: end.elev, z: end.z, r: 60, label: `Land at ${route.end}`, done: false });
+
+  const storms = [];
+  for (let i = 0; i < leg.stormCount; i++) {
+    const p = route.via[Math.min(route.via.length - 1, 2 + i * 3)];
+    storms.push({ x: p[0] + (rng() - 0.5) * 500, z: p[1] + (rng() - 0.5) * 500, r: 330 + rng() * 160, drift: rng() * Math.PI * 2 });
+  }
+  const birds = [];
+  for (let i = 0; i < leg.birdCount; i++) {
+    const p = route.via[Math.floor(rng() * route.via.length)];
+    birds.push({ x: p[0] + (rng() - 0.5) * 600, y: p[2] + (rng() - 0.5) * 60, z: p[1] + (rng() - 0.5) * 600,
+      heading: rng() * Math.PI * 2, speed: 13 + rng() * 8, phase: rng() * 9, hit: false });
+  }
+
+  const back = 150;
+  return {
+    seed, legIndex, leg, route, objectives, storms, birds,
+    phase: 'takeoff',           // takeoff | flying | landed | crashed
+    x: start.x - Math.sin(start.heading) * back,
+    z: start.z - Math.cos(start.heading) * back,
+    y: start.elev + 2,
+    heading: start.heading, pitch: 0, roll: 0,
+    speed: 0, throttle: 0, vspeed: 0,
+    fuel: leg.fuel, hull: WORLD.hullMax,
+    cargo: route.drops.length, parcels: [],
+    score: carryScore, legScore: 0, ringsHit: 0, dropsHit: 0,
+    time: 0, timeOfDay: leg.timeOfDay,
+    windDir: rng() * Math.PI * 2, windSpeed: leg.windBase, gust: 0,
+    objectiveIndex: 0, stall: false, inStorm: false, shake: 0,
+    message: `Throttle up (Shift) — take off from ${route.start}`, messageTime: 6,
+    landingGrade: null, endReason: null, propAngle: 0, dropCooldown: 0,
+  };
+}
+
+export const currentObjective = (s) => s.objectives[s.objectiveIndex] || null;
+
+function addScore(s, pts) { s.score += pts; s.legScore += pts; }
+
+function finishLanding(s, events) {
+  const sink = -s.vspeed;
+  const gentle = sink < 3.2 && Math.abs(s.roll) < 0.35;
+  const pts = gentle ? SCORE.smoothLanding : SCORE.firmLanding;
+  addScore(s, pts);
+  const par = 150 + s.legIndex * 60;
+  const timeBonus = Math.max(0, Math.round((par - s.time) * SCORE.timeBonusPerSecond));
+  const hullBonus = Math.round(s.hull) * SCORE.hullPerPoint;
+  const fuelBonus = Math.round(s.fuel) * SCORE.fuelPerPoint;
+  addScore(s, timeBonus + hullBonus + fuelBonus);
+  s.landingGrade = {
+    sink: Math.round(sink * 10) / 10, gentle, landingPts: pts, timeBonus, hullBonus, fuelBonus,
+    total: s.legScore, rings: s.ringsHit, drops: s.dropsHit,
+    grade: s.legScore > 5200 ? 'S' : s.legScore > 4200 ? 'A' : s.legScore > 3200 ? 'B' : s.legScore > 2200 ? 'C' : 'D',
+  };
+  s.phase = 'landed';
+  s.message = `Delivered! Grade ${s.landingGrade.grade} — ${s.legScore} pts this leg`;
+  events.push('landed');
+}
+
+/**
+ * One fixed simulation step. input: {pitch:-1..1 (pull +), roll:-1..1, throttleDelta, drop:boolean}
+ * Returns event names for sound/toasts. Deterministic for a given seed + inputs.
+ */
+export function step(s, dt, input = {}) {
+  const events = [];
+  if (s.phase === 'landed' || s.phase === 'crashed') return events;
+  s.time += dt;
+  s.timeOfDay = clamp(s.leg.timeOfDay + s.time / 2400, 0.05, 0.97);
+  if (s.messageTime > 0) s.messageTime -= dt;
+  s.propAngle += dt * (4 + s.throttle * 55);
+
+  // Weather: slow veering wind + gusts; storm cells drift and churn.
+  s.windDir += Math.sin(s.time * 0.05 + s.seed) * 0.02 * dt;
+  s.gust = Math.max(0, Math.sin(s.time * 0.7) + Math.sin(s.time * 1.9)) * s.leg.windBase * 0.55;
+  const windNow = s.windSpeed + s.gust;
+  s.inStorm = s.storms.some((c) => dist2d(s.x, s.z, c.x, c.z) < c.r);
+  for (const c of s.storms) { c.x += Math.sin(c.drift) * 3.2 * dt; c.z += Math.cos(c.drift) * 3.2 * dt; }
+
+  // Controls.
+  s.throttle = clamp(s.throttle + (input.throttleDelta || 0) * dt, 0, 1);
+  if (s.fuel <= 0) s.throttle = Math.max(0, s.throttle - dt * 0.5);
+  const rollTarget = clamp(input.roll || 0, -1, 1) * 1.05;
+  s.roll += (rollTarget - s.roll) * Math.min(1, dt * 3.2);
+  const pitchTarget = clamp(input.pitch || 0, -1, 1) * 0.42;
+  s.pitch += (pitchTarget - s.pitch) * Math.min(1, dt * (s.phase === 'takeoff' ? 2.2 : 2.6));
+
+  const ground = terrainHeight(s.x, s.z);
+
+  if (s.phase === 'takeoff') {
+    const accel = s.throttle * 15 - s.speed * 0.055 - (input.brake ? 14 : 0);
+    s.speed = Math.max(0, s.speed + accel * dt);
+    s.heading += s.roll * dt * 0.12 * clamp(s.speed / 30, 0, 1);
+    s.x += Math.sin(s.heading) * s.speed * dt;
+    s.z += Math.cos(s.heading) * s.speed * dt;
+    s.y = ground + 2; s.vspeed = 0;
+    if (s.speed > 40 && s.pitch > 0.1) {
+      s.phase = 'flying'; s.vspeed = 6; s.y = ground + 5;
+      s.message = `Airborne — follow the glowing rings`; s.messageTime = 5;
+      events.push('takeoff');
+    } else if (dist2d(s.x, s.z, RUNWAYS[s.route.start].x, RUNWAYS[s.route.start].z) > 700 && s.speed > 20) {
+      s.phase = 'crashed'; s.endReason = 'Ran off the end of the strip'; events.push('crash');
+    }
+  } else {
+    // Flight model: throttle vs drag vs climb trade, stall, coordinated turn.
+    const targetSpeed = 14 + s.throttle * (WORLD.maxSpeed - 14) - Math.sin(s.pitch) * 38;
+    s.speed += (targetSpeed - s.speed) * Math.min(1, dt * 0.55);
+    s.stall = s.speed < WORLD.stallSpeed;
+    const liftSink = s.stall ? (WORLD.stallSpeed - s.speed) * 0.55 : 0;
+    s.vspeed = Math.sin(s.pitch) * s.speed * 0.82 - liftSink + (s.inStorm ? Math.sin(s.time * 7) * 4.5 : 0);
+    s.heading = angleWrap(s.heading + Math.tan(s.roll) * 9.8 / Math.max(24, s.speed) * dt * 2.9);
+    const windX = Math.sin(s.windDir) * windNow, windZ = Math.cos(s.windDir) * windNow;
+    s.x += (Math.sin(s.heading) * s.speed + windX * 0.55) * dt;
+    s.z += (Math.cos(s.heading) * s.speed + windZ * 0.55) * dt;
+    s.y += s.vspeed * dt;
+    if (s.y > WORLD.ceiling) { s.y = WORLD.ceiling; s.pitch = Math.min(s.pitch, 0); }
+    s.fuel = Math.max(0, s.fuel - dt * (0.10 + s.throttle * 0.38));
+    if (s.inStorm) { s.hull = Math.max(0, s.hull - dt * 0.7); s.shake = Math.min(1, s.shake + dt * 2); }
+    else s.shake = Math.max(0, s.shake - dt * 1.5);
+
+    // Parcel drop.
+    if (s.dropCooldown > 0) s.dropCooldown -= dt;
+    if (input.drop && s.cargo > 0 && s.y > ground + 25 && s.dropCooldown <= 0 && !s.parcels.some((q) => !q.done)) {
+      s.cargo -= 1; s.dropCooldown = 3;
+      s.parcels.push({ x: s.x, y: s.y - 3, z: s.z, vx: Math.sin(s.heading) * s.speed, vz: Math.cos(s.heading) * s.speed, vy: 0, done: false });
+      events.push('drop');
+      s.message = 'Parcel away!'; s.messageTime = 2.5;
+    }
+
+    // Ground contact: a landing only counts on the destination strip, slow and shallow.
+    if (s.y <= ground + 2.2 && s.vspeed < 2) {
+      const end = RUNWAYS[s.route.end];
+      const dx = s.x - end.x, dz = s.z - end.z;
+      const along = dx * Math.sin(end.heading) + dz * Math.cos(end.heading);
+      const across = dx * Math.cos(end.heading) - dz * Math.sin(end.heading);
+      const onStrip = Math.abs(along) < end.len / 2 && Math.abs(across) < end.wid / 2 + 16;
+      const aligned = Math.abs(angleWrap(s.heading - end.heading)) < 1.0 || Math.abs(angleWrap(s.heading - end.heading - Math.PI)) < 1.0;
+      const obj = currentObjective(s);
+      if (onStrip && aligned && s.speed < 62 && s.vspeed > -7 && obj && obj.type === 'land') {
+        s.y = end.elev + 2;
+        finishLanding(s, events);
+        return events;
+      }
+      if (onStrip && s.speed < 62 && s.vspeed > -7) {
+        s.phase = 'takeoff'; s.y = ground + 2; s.pitch = 0;
+        s.route = { ...s.route, start: s.route.end };
+        s.message = obj && obj.type !== 'land' ? 'That strip is for later — finish the route first, then land' : 'Touchdown! Roll out and stop';
+        s.messageTime = 5; events.push('touchdown');
+        return events;
+      }
+      s.phase = 'crashed';
+      s.endReason = ground < 3 ? 'Ditched in the sea' : s.vspeed <= -7 ? 'Came down too hard' : 'Flew into terrain';
+      s.hull = 0; events.push('crash');
+      return events;
+    }
+  }
+
+  // Parcels fall with drag and wind drift; score against the active drop objective.
+  for (const p of s.parcels) {
+    if (p.done) continue;
+    p.vy -= WORLD.gravity * dt * 0.72;
+    p.vx *= (1 - dt * 0.7); p.vz *= (1 - dt * 0.7);
+    p.x += (p.vx + Math.sin(s.windDir) * windNow * 0.4) * dt;
+    p.z += (p.vz + Math.cos(s.windDir) * windNow * 0.4) * dt;
+    p.y += p.vy * dt;
+    if (p.y <= terrainHeight(p.x, p.z) + 1) {
+      p.done = true;
+      const obj = currentObjective(s);
+      if (obj && obj.type === 'drop') {
+        const d = dist2d(p.x, p.z, obj.x, obj.z);
+        if (d < obj.r) {
+          const bull = d < 32;
+          addScore(s, SCORE.drop + (bull ? SCORE.dropBullseye : 0));
+          s.dropsHit += 1; obj.done = true; s.objectiveIndex += 1;
+          s.message = bull ? `Bullseye drop at ${obj.label}! +${SCORE.drop + SCORE.dropBullseye}` : `Delivered to ${obj.label} +${SCORE.drop}`;
+          s.messageTime = 4; events.push('dropHit');
+        } else {
+          s.message = `Parcel missed ${obj.label} by ${Math.round(d)} m — circle back${s.cargo ? '' : ' (no parcels left: land to finish)'}`;
+          s.messageTime = 4; events.push('dropMiss');
+          if (s.cargo === 0) { obj.done = true; s.objectiveIndex += 1; }
+        }
+      }
+    }
+  }
+
+  // Birds: gentle circuits; a strike costs hull and a fright.
+  for (const b of s.birds) {
+    b.heading += Math.sin(s.time * 0.4 + b.phase) * dt * 0.5;
+    b.x += Math.sin(b.heading) * b.speed * dt;
+    b.z += Math.cos(b.heading) * b.speed * dt;
+    b.y += Math.sin(s.time * 1.3 + b.phase) * dt * 3;
+    if (!b.hit && s.phase === 'flying' && Math.hypot(s.x - b.x, s.y - b.y, s.z - b.z) < 13) {
+      b.hit = true; s.hull = Math.max(0, s.hull - 14); s.shake = 1;
+      s.message = 'Bird strike! Hull damaged'; s.messageTime = 3.5; events.push('birdHit');
+    }
+  }
+  if (s.hull <= 0 && s.phase === 'flying') {
+    s.phase = 'crashed'; s.endReason = 'Hull gave out'; events.push('crash');
+  }
+
+  // Ring objective: pass through the hoop volume.
+  const obj = currentObjective(s);
+  if (obj && obj.type === 'ring' && s.phase === 'flying') {
+    const d = Math.hypot(s.x - obj.x, s.y - obj.y, s.z - obj.z);
+    if (d < obj.r) {
+      const centre = d < 15;
+      addScore(s, SCORE.ring + (centre ? SCORE.ringCentre : 0));
+      s.ringsHit += 1; obj.done = true; s.objectiveIndex += 1;
+      const next = currentObjective(s);
+      s.message = centre ? `Dead centre! +${SCORE.ring + SCORE.ringCentre}` : `Ring threaded +${SCORE.ring}`;
+      if (next && next.type === 'drop') s.message += ` — next: drop at ${next.label} (Space)`;
+      if (next && next.type === 'land') s.message += ` — final: ${next.label}`;
+      s.messageTime = 4; events.push('ring');
+    }
+  }
+  return events;
+}
+
+/** A competent autopilot used by tests and the title-screen attract flight. */
+export function autopilotInput(s) {
+  const obj = currentObjective(s);
+  if (!obj) return {};
+  if (s.phase === 'takeoff') {
+    return { throttleDelta: 1, pitch: s.speed > 42 ? 0.75 : 0, roll: 0 };
+  }
+  let tx = obj.x, tz = obj.z, ty = obj.type === 'ring' ? obj.y : obj.type === 'drop' ? terrainHeight(obj.x, obj.z) + 95 : obj.y + 55;
+  if (obj.type === 'land') {
+    const end = RUNWAYS[s.route.end];
+    const dx = s.x - end.x, dz = s.z - end.z;
+    const along = dx * Math.sin(end.heading) + dz * Math.cos(end.heading);
+    if (along > 110 && s.y > 28) { // overshot: go around via the approach fix
+      tx = end.x - Math.sin(end.heading) * 820; tz = end.z - Math.cos(end.heading) * 820; ty = 115;
+    } else { // pure pursuit of a point on the extended centreline ahead of us
+      const aim = Math.min(170, Math.max(-820, along + 520));
+      tx = end.x + Math.sin(end.heading) * aim; tz = end.z + Math.cos(end.heading) * aim;
+      ty = along < -500 ? 118 : Math.max(end.elev + 3, (-along / 430) * 82);
+    }
+  }
+  const desired = Math.atan2(tx - s.x, tz - s.z);
+  const err = angleWrap(desired - s.heading);
+  const roll = clamp(err * 1.5, -1, 1);
+  const altErr = ty - s.y;
+  let pitch = clamp(altErr / (obj.type === 'land' ? 170 : 90), -0.55, 0.85);
+  const aheadGround = terrainHeight(s.x + Math.sin(s.heading) * 260, s.z + Math.cos(s.heading) * 260);
+  if (obj.type !== 'land' && aheadGround > s.y - 42) pitch = Math.max(pitch, 0.55);
+  if (s.speed < 40) pitch = Math.min(pitch, -0.15);
+  const dist = dist2d(s.x, s.z, obj.x, obj.z);
+  const wantThrottle = obj.type === 'land' && dist < 1700 ? 0.30 : obj.type === 'drop' && dist < 500 ? 0.5 : 0.78;
+  const drop = obj.type === 'drop' && dist < 135 && Math.abs(err) < 0.5 && s.cargo > 0;
+  return { roll, pitch, throttleDelta: clamp((wantThrottle - s.throttle) * 3, -1, 1), drop };
+}
