@@ -1,7 +1,8 @@
 # Kestrel Courier — Archipelago Air Post
 
-[![make.fun](https://img.shields.io/badge/make.fun-best--flight--game--20261220--1200-ffd76a)](https://make.fun/c/best-flight-game-20261220-1200)
-[![GitHub](https://img.shields.io/badge/GitHub-CherlyLucy%2Fkestrel--courier--flight-2e7fa8)](https://github.com/CherlyLucy/kestrel-courier-flight)
+[![make.fun · best-flight-game-20261220-1200](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
+[![rank](https://make.fun/badge/best-flight-game-20261220-1200/CherlyLucy/kestrel-courier-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
+[![reward](https://make.fun/badge/best-flight-game-20261220-1200/CherlyLucy/kestrel-courier-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 A chase-view flight game about flying the mail over a ten-island archipelago.
