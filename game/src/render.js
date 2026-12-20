@@ -1,7 +1,7 @@
 // Kestrel Courier renderer: chase-view pseudo-3D canvas. World points are projected
 // through a pinhole camera aligned with the aircraft heading; scenery is layered
 // far-to-near (sky, sea, islands, rings, aircraft) with a lit instrument HUD on top.
-import { ISLANDS, RUNWAYS, terrainHeight, currentObjective } from './world.js';
+import { ISLANDS, RUNWAYS, terrainHeight, currentObjective, landingGuidance } from './world.js';
 import { LEGS, KEYS_HELP } from './config.js';
 import { makeRng, clamp, lerp, angleWrap } from './random.js';
 
@@ -237,9 +237,17 @@ function drawIsland(ctx, w, h, s, pal, cam, isl, idx, time) {
     }
   }
   if (fogA > 0.02 && centre) {
-    ctx.fillStyle = pal.fog + (fogA * 0.55) + ')';
-    const fw = isl.r * 2.3 * centre.scale, fh = (isl.h + 60) * centre.scale;
-    ctx.fillRect(centre.x - fw / 2, centre.y - fh, fw, fh + 30 * centre.scale);
+    // Soft-edged haze: a radial gradient squashed to the island's silhouette,
+    // so distant islands fade instead of showing a translucent rectangle.
+    const fw = isl.r * 1.25 * centre.scale, fh = Math.max(14, (isl.h + 70) * centre.scale);
+    ctx.save();
+    ctx.translate(centre.x, centre.y - fh * 0.45); ctx.scale(1, fh / Math.max(1, fw));
+    const fg = ctx.createRadialGradient(0, 0, fw * 0.15, 0, 0, fw);
+    fg.addColorStop(0, pal.fog + (fogA * 0.5) + ')');
+    fg.addColorStop(1, pal.fog + '0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(0, 0, fw, 0, 7); ctx.fill();
+    ctx.restore();
   }
   if (centre && dist < 3400 && centre.x > 0 && centre.x < w) {
     text(ctx, isl.name, centre.x, centre.y - (isl.h + 34) * centre.scale, clamp(15 * centre.scale * 2, 10, 17), 'rgba(255,255,255,0.85)', 'center', 700);
@@ -281,39 +289,78 @@ function drawClouds(ctx, w, s, cam, time, dark = false) {
     const x = s.x + ((c.x - s.x + 4500) % 9000 + 9000) % 9000 - 4500;
     const z = s.z + ((c.z - s.z + 4500) % 9000 + 9000) % 9000 - 4500;
     return { ...c, x, z, dist: Math.hypot(x - s.x, z - s.z) };
-  }).sort((a, b) => b.dist - a.dist);
+  }).filter((c) => c.dist < 4600).sort((a, b) => b.dist - a.dist);
   for (const c of list) {
     const p = cam.project(c.x, c.y, c.z);
-    if (!p || p.x < -w * 0.3 || p.x > w * 1.3) continue;
-    const cw = clamp(c.s * p.scale * 2.4, 8, w * 0.55), ch = cw * 0.3;
+    if (!p || p.x < -w * 0.35 || p.x > w * 1.35) continue;
+    const cw = clamp(c.s * p.scale * 2.4, 10, w * 0.5), ch = cw * 0.3;
+    const drift = Math.sin(time * 0.05 + c.tone * 20) * cw * 0.02;
+    // Layered puffs with radial falloff: bright tops, shaded bellies, soft rims.
+    const puff = (ox, oy, rx, ry, rgb, a) => {
+      ctx.save();
+      ctx.translate(p.x + ox + drift, p.y + oy); ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(-rx * 0.25, -rx * 0.3, rx * 0.1, 0, 0, rx);
+      g.addColorStop(0, `rgba(${rgb},${a})`);
+      g.addColorStop(0.62, `rgba(${rgb},${a * 0.55})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, rx, 0, 7); ctx.fill();
+      ctx.restore();
+    };
+    const top = dark ? '86,94,120' : '255,253,249';
+    const belly = dark ? '44,50,72' : '178,196,220';
+    const baseA = dark ? 0.85 : 0.42 + c.tone * 0.3;
+    puff(0, ch * 0.34, cw * 0.52, ch * 0.52, belly, baseA * 0.8);
     for (let i = 0; i < 5; i++) {
-      const ox = (i - 2) * cw * 0.24, oy = Math.sin(i * 2.1 + c.tone * 9) * ch * 0.22;
-      ctx.beginPath(); ctx.ellipse(p.x + ox, p.y + oy, cw * (0.3 - Math.abs(i - 2) * 0.045), ch * 0.62, 0, 0, 7);
-      ctx.fillStyle = dark ? 'rgba(52,58,78,0.88)' : `rgba(255,252,248,${0.5 + c.tone * 0.34})`;
-      ctx.fill();
+      const k = 1 - Math.abs(i - 2) * 0.16;
+      puff((i - 2) * cw * 0.23, Math.sin(i * 2.1 + c.tone * 9) * ch * 0.2 - ch * 0.08,
+        cw * 0.3 * k, ch * 0.66 * k, top, baseA);
     }
-    ctx.beginPath(); ctx.ellipse(p.x, p.y + ch * 0.32, cw * 0.44, ch * 0.4, 0, 0, 7);
-    ctx.fillStyle = dark ? 'rgba(38,42,60,0.9)' : 'rgba(190,205,225,0.4)'; ctx.fill();
+    puff(-cw * 0.08, -ch * 0.3, cw * 0.3, ch * 0.55, top, baseA * 0.9);
   }
 }
 
 function drawStorm(ctx, w, h, s, cam, cell, time) {
   const p = cam.project(cell.x, 300, cell.z);
   if (!p) return;
-  const cw = clamp(cell.r * 2.1 * p.scale, 30, w * 0.9);
-  for (let i = 0; i < 7; i++) {
-    ctx.beginPath();
-    ctx.ellipse(p.x + (i - 3) * cw * 0.17, p.y + Math.sin(i * 1.7 + time * 0.4) * cw * 0.03, cw * 0.24, cw * 0.13, 0, 0, 7);
-    ctx.fillStyle = i % 2 ? 'rgba(44,50,72,0.94)' : 'rgba(62,70,96,0.94)'; ctx.fill();
+  const cw = clamp(cell.r * 2.1 * p.scale, 30, w * 0.85);
+  // Rain first (behind the cloud base): slanted streaks that fade with depth,
+  // denser near the centre — no translucent shaft rectangle.
+  const rainTop = p.y + cw * 0.05, rainBot = p.y + cw * 0.8;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 70; i++) {
+    const f = ((i * 0.618) % 1) * 2 - 1;                    // deterministic spread
+    const fall = (i * 0.37 + time * 0.55) % 1;
+    const x = p.x + f * cw * (0.34 + fall * 0.14) - fall * cw * 0.05;
+    const y = rainTop + fall * (rainBot - rainTop);
+    const a = 0.34 * (1 - Math.abs(f)) * (1 - fall * 0.55);
+    if (a < 0.02) continue;
+    ctx.strokeStyle = `rgba(190,214,240,${a})`;
+    ctx.lineWidth = clamp(cw * 0.006, 1, 2.6);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - cw * 0.018, y + cw * 0.055); ctx.stroke();
   }
-  // Rain shaft under the cell.
-  const g = ctx.createLinearGradient(0, p.y, 0, p.y + cw * 0.85);
-  g.addColorStop(0, 'rgba(150,180,215,0.34)'); g.addColorStop(1, 'rgba(150,180,215,0.02)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(p.x - cw * 0.42, p.y + cw * 0.06); ctx.lineTo(p.x + cw * 0.42, p.y + cw * 0.06);
-  ctx.lineTo(p.x + cw * 0.55, p.y + cw * 0.85); ctx.lineTo(p.x - cw * 0.3, p.y + cw * 0.85);
-  ctx.closePath(); ctx.fill();
+  // Cloud mass: overlapping soft puffs, darker bellies under lit tops.
+  const puff = (ox, oy, rx, ry, rgb, a) => {
+    ctx.save();
+    ctx.translate(p.x + ox, p.y + oy); ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(-rx * 0.2, -rx * 0.35, rx * 0.08, 0, 0, rx);
+    g.addColorStop(0, `rgba(${rgb},${a})`);
+    g.addColorStop(0.65, `rgba(${rgb},${a * 0.6})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, 7); ctx.fill();
+    ctx.restore();
+  };
+  for (let i = 0; i < 7; i++) {
+    const k = 1 - Math.abs(i - 3) * 0.13;
+    puff((i - 3) * cw * 0.16, Math.sin(i * 1.7 + time * 0.4) * cw * 0.025 + cw * 0.03,
+      cw * 0.27 * k, cw * 0.15 * k, '40,46,68', 0.92);
+  }
+  for (let i = 0; i < 5; i++) {
+    const k = 1 - Math.abs(i - 2) * 0.18;
+    puff((i - 2) * cw * 0.19, -cw * 0.07 + Math.sin(i * 2.3 + time * 0.3) * cw * 0.02,
+      cw * 0.26 * k, cw * 0.14 * k, i % 2 ? '74,84,112' : '92,102,130', 0.9);
+  }
   if (Math.sin(time * 2.3 + cell.x) > 0.965) { // lightning flicker
     ctx.strokeStyle = 'rgba(255,250,200,0.95)'; ctx.lineWidth = 3;
     ctx.beginPath(); let lx = p.x, ly = p.y + cw * 0.08; ctx.moveTo(lx, ly);
@@ -353,7 +400,11 @@ function drawObjectives(ctx, w, h, s, cam, time) {
       const g = ctx.createLinearGradient(0, top.y, 0, base.y);
       g.addColorStop(0, active ? 'rgba(255,190,80,0)' : 'rgba(140,230,255,0)');
       g.addColorStop(1, active ? 'rgba(255,190,80,0.4)' : 'rgba(140,230,255,0.22)');
-      ctx.fillStyle = g; ctx.fillRect(base.x - bw * 0.55, top.y, bw * 1.1, base.y - top.y);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(base.x - bw * 0.16, top.y); ctx.lineTo(base.x + bw * 0.16, top.y);
+      ctx.lineTo(base.x + bw * 0.62, base.y); ctx.lineTo(base.x - bw * 0.62, base.y);
+      ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.ellipse(base.x, base.y, bw, bw * 0.3, 0, 0, 7);
       ctx.strokeStyle = active ? '#ffb84d' : 'rgba(140,230,255,0.6)'; ctx.lineWidth = clamp(5 * base.scale, 2, 10); ctx.stroke();
       ctx.beginPath(); ctx.ellipse(base.x, base.y, bw * 0.34, bw * 0.1, 0, 0, 7);
@@ -397,8 +448,8 @@ function drawObjectives(ctx, w, h, s, cam, time) {
 }
 
 function drawPlane(ctx, w, h, s, cam, time) {
-  const cx = w / 2, cy = h * 0.64;
-  const size = Math.min(w, h) * 0.21;
+  const cx = w / 2, cy = h * 0.685;
+  const size = Math.min(w, h) * 0.155;
   // Ground shadow.
   const gy = terrainHeight(s.x, s.z);
   const shadow = cam.project(s.x, gy + 0.5, s.z);
@@ -410,6 +461,7 @@ function drawPlane(ctx, w, h, s, cam, time) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(-s.roll * 0.82);
+  ctx.scale(1, 0.8); // chase-view foreshortening: seen from behind-above, not top-down
   const u = size / 100;
   // Exhaust puffs.
   for (let i = 0; i < 4; i++) {
@@ -420,21 +472,21 @@ function drawPlane(ctx, w, h, s, cam, time) {
   // Main wing (swept, dihedral, striped tips).
   const wing = (side) => {
     ctx.beginPath();
-    ctx.moveTo(side * 8 * u, -6 * u);
-    ctx.lineTo(side * 118 * u, -30 * u);
-    ctx.lineTo(side * 124 * u, -18 * u);
-    ctx.lineTo(side * 30 * u, 16 * u);
+    ctx.moveTo(side * 8 * u, -10 * u);
+    ctx.lineTo(side * 118 * u, 2 * u);
+    ctx.lineTo(side * 124 * u, 13 * u);
+    ctx.lineTo(side * 30 * u, 18 * u);
     ctx.lineTo(side * 8 * u, 14 * u);
     ctx.closePath();
-    const g = ctx.createLinearGradient(0, -32 * u, 0, 18 * u);
+    const g = ctx.createLinearGradient(0, -12 * u, 0, 20 * u);
     g.addColorStop(0, '#f4f7fa'); g.addColorStop(1, '#b9c9d8');
     ctx.fillStyle = g; ctx.fill();
     ctx.strokeStyle = 'rgba(40,60,85,0.55)'; ctx.lineWidth = 1.6 * u; ctx.stroke();
     ctx.save(); ctx.clip();
     ctx.fillStyle = '#d94f35';
-    ctx.fillRect(side > 0 ? 96 * u : -124 * u, -34 * u, 28 * u, 54 * u);
+    ctx.fillRect(side > 0 ? 96 * u : -124 * u, -6 * u, 28 * u, 26 * u);
     ctx.fillStyle = '#2e7fa8';
-    ctx.fillRect(side > 0 ? 84 * u : -96 * u, -34 * u, 12 * u, 54 * u);
+    ctx.fillRect(side > 0 ? 84 * u : -96 * u, -6 * u, 12 * u, 26 * u);
     ctx.restore();
   };
   wing(-1); wing(1);
@@ -448,19 +500,19 @@ function drawPlane(ctx, w, h, s, cam, time) {
   // Fuselage.
   const fg = ctx.createLinearGradient(-20 * u, 0, 20 * u, 0);
   fg.addColorStop(0, '#9fb4c8'); fg.addColorStop(0.42, '#f7fafc'); fg.addColorStop(1, '#8ba3ba');
-  ctx.beginPath(); ctx.ellipse(0, 8 * u, 19 * u, 56 * u, 0, 0, 7);
+  ctx.beginPath(); ctx.ellipse(0, 10 * u, 18 * u, 47 * u, 0, 0, 7);
   ctx.fillStyle = fg; ctx.fill(); ctx.strokeStyle = 'rgba(40,60,85,0.55)'; ctx.lineWidth = 1.6 * u; ctx.stroke();
   ctx.beginPath(); ctx.ellipse(0, 30 * u, 19 * u, 12 * u, 0, 0, Math.PI);
   ctx.fillStyle = '#d94f35'; ctx.fill();
   // Canopy glass with sky reflection.
   const cg = ctx.createLinearGradient(0, -40 * u, 0, 4 * u);
   cg.addColorStop(0, '#bfe9ff'); cg.addColorStop(0.55, '#3d7ea6'); cg.addColorStop(1, '#1d4a68');
-  ctx.beginPath(); ctx.ellipse(0, -18 * u, 12.5 * u, 25 * u, 0, 0, 7);
+  ctx.beginPath(); ctx.ellipse(0, -13 * u, 11.5 * u, 20 * u, 0, 0, 7);
   ctx.fillStyle = cg; ctx.fill(); ctx.strokeStyle = 'rgba(20,40,60,0.7)'; ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(-4.5 * u, -30 * u, 4 * u, 11 * u, -0.35, 0, 7);
+  ctx.beginPath(); ctx.ellipse(-4.5 * u, -23 * u, 3.6 * u, 9 * u, -0.35, 0, 7);
   ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
   // Propeller disc (front, seen over the nose) with blurred blades.
-  ctx.save(); ctx.translate(0, -52 * u);
+  ctx.save(); ctx.translate(0, -40 * u);
   ctx.beginPath(); ctx.ellipse(0, 0, 34 * u, 13 * u, 0, 0, 7);
   ctx.fillStyle = `rgba(220,235,245,${0.1 + s.throttle * 0.16})`; ctx.fill();
   ctx.strokeStyle = `rgba(240,248,255,${0.25 + s.throttle * 0.4})`; ctx.lineWidth = 2 * u; ctx.stroke();
@@ -475,8 +527,8 @@ function drawPlane(ctx, w, h, s, cam, time) {
   // Registration + nav lights.
   text(ctx, 'KC-7', 0, 44 * u, 11 * u, '#ffffff', 'center', 800);
   const blink = Math.sin(time * 6) > 0.4;
-  ctx.beginPath(); ctx.arc(-122 * u, -22 * u, 3.6 * u, 0, 7); ctx.fillStyle = blink ? '#ff4d4d' : '#8c2b2b'; ctx.fill();
-  ctx.beginPath(); ctx.arc(122 * u, -22 * u, 3.6 * u, 0, 7); ctx.fillStyle = blink ? '#4dff88' : '#2b8c4d'; ctx.fill();
+  ctx.beginPath(); ctx.arc(-122 * u, 8 * u, 3.6 * u, 0, 7); ctx.fillStyle = blink ? '#ff4d4d' : '#8c2b2b'; ctx.fill();
+  ctx.beginPath(); ctx.arc(122 * u, 8 * u, 3.6 * u, 0, 7); ctx.fillStyle = blink ? '#4dff88' : '#2b8c4d'; ctx.fill();
   ctx.beginPath(); ctx.arc(0, 62 * u, 3.2 * u, 0, 7); ctx.fillStyle = blink ? '#ffffff' : '#9aa7b5'; ctx.fill();
   ctx.restore();
 }
@@ -553,9 +605,41 @@ function drawHud(ctx, w, h, s, ui, time) {
     text(ctx, s.speed < 40 ? 'Shift = throttle up · pull ↓ at 145 km/h to lift off' : 'Pull ↓ now — rotate!',
       w / 2, h * 0.3, 20, '#ffe9a8', 'center', 800);
   }
+  if (obj && obj.type === 'land' && s.phase === 'flying') drawApproach(ctx, w, h, s, time);
   drawMinimap(ctx, w, h, s, time);
   drawAttitude(ctx, h, s);
   if (ui.muted) text(ctx, '🔇 M', w - 40, h - 28, 16, '#bfe9ff', 'center', 700);
+}
+// Final-approach cues from the same landingGuidance() the autopilot flies:
+// a centreline needle (metres right/left of the strip) and glide diamonds
+// (high/low), green when on centreline / on glide, amber/red when off.
+function drawApproach(ctx, w, h, s, time) {
+  const g = landingGuidance(s);
+  const pw = 300, ph = 86, x0 = w / 2 - pw / 2, y0 = h - 196;
+  panel(ctx, x0, y0, pw, ph, 0.66);
+  text(ctx, s.goAround ? '↻ GO AROUND' : '🛬 FINAL APPROACH', x0 + 18, y0 + 17, 14,
+    s.goAround ? '#ffb84d' : '#c8ffd9', 'left', 800);
+  // Centreline needle: scale ±120 m across the panel.
+  const nx = w / 2 + clamp(g.across / 120, -1, 1) * (pw / 2 - 34);
+  ctx.strokeStyle = 'rgba(200,230,255,0.45)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x0 + 30, y0 + 44); ctx.lineTo(x0 + pw - 30, y0 + 44); ctx.stroke();
+  for (const m of [-60, 0, 60]) {
+    const tx = w / 2 + m / 120 * (pw / 2 - 34);
+    ctx.beginPath(); ctx.moveTo(tx, y0 + 38); ctx.lineTo(tx, y0 + 50); ctx.stroke();
+  }
+  ctx.fillStyle = g.onCentreline ? '#7dffb0' : Math.abs(g.across) < 70 ? '#ffd76a' : '#ff8a70';
+  ctx.beginPath(); ctx.moveTo(nx, y0 + 56); ctx.lineTo(nx - 8, y0 + 38); ctx.lineTo(nx + 8, y0 + 38); ctx.closePath(); ctx.fill();
+  text(ctx, g.onCentreline ? 'CENTRELINE' : `${Math.abs(Math.round(g.across))} m ${g.across > 0 ? 'RIGHT — bank left' : 'LEFT — bank right'}`,
+    x0 + 30, y0 + 72, 12.5, '#d9f1ff', 'left', 700);
+  // Glide diamonds: 4 lights, white = high/on, red = low (PAPI-style).
+  const whites = g.glideErr > 26 ? 4 : g.glideErr > 8 ? 3 : g.glideErr > -8 ? 2 : g.glideErr > -22 ? 1 : 0;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath(); ctx.arc(x0 + pw - 92 + i * 22, y0 + 70, 7, 0, 7);
+    ctx.fillStyle = i < whites ? '#ffffff' : '#ff5a4d'; ctx.fill();
+    ctx.strokeStyle = 'rgba(10,22,38,0.8)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  text(ctx, g.onGlide ? 'ON GLIDE' : g.glideErr > 0 ? 'HIGH' : 'LOW', x0 + pw - 18, y0 + 17, 12.5,
+    g.onGlide ? '#7dffb0' : '#ffd76a', 'right', 800);
 }
 function drawAttitude(ctx, h, s) {
   const cx = 86, cy = h - 92, r = 58;
@@ -642,6 +726,10 @@ function drawTitle(ctx, w, h, s, ui, time) {
   panel(ctx, w / 2 - 430, h * 0.4 + cardH + 22, 860, 92, 0.6);
   text(ctx, '↑↓←→ / WASD  fly (pull ↓ to climb)    ·    Shift/Ctrl  throttle    ·    Space  drop parcel / brake', w / 2, h * 0.4 + cardH + 48, 16, '#ffffff', 'center', 700);
   text(ctx, 'Mouse hold = steer   ·   P pause   ·   H help   ·   M mute   ·   R restart', w / 2, h * 0.4 + cardH + 76, 15, '#bfe9ff', 'center', 600);
+  if (ui.best) {
+    text(ctx, `★ BEST LEG  ${ui.best.score} pts · GRADE ${ui.best.grade} · LEG ${ui.best.leg}`,
+      w / 2, h * 0.4 + cardH + 118, 15, '#ffe9a8', 'center', 800);
+  }
   const pulse = 0.75 + Math.sin(time * 3.4) * 0.25;
   ctx.globalAlpha = pulse;
   text(ctx, '▶  Press ENTER to take off', w / 2, h * 0.4 + cardH + 148, 26, '#ffd76a', 'center', 900);
@@ -694,6 +782,8 @@ function drawGrade(ctx, w, h, s, ui) {
     text(ctx, k, w / 2 - 260, y, last ? 19 : 17, last ? '#ffd76a' : '#e6f3ff', 'left', last ? 800 : 600);
     text(ctx, v, w / 2 + 130, y, last ? 21 : 17, '#ffffff', 'right', 800);
   });
+  if (ui.newBest) text(ctx, '★ NEW BEST LEG! ★', w / 2, h / 2 + 168, 20, '#ffd76a', 'center', 900);
+  else if (ui.best) text(ctx, `Best leg: ${ui.best.score} pts · grade ${ui.best.grade}`, w / 2, h / 2 + 168, 14, '#bfe9ff', 'center', 700);
   const next = s.legIndex < 2 ? `Press ENTER for ${LEGS[s.legIndex + 1].name}` : 'Route complete! Press ENTER to fly the dawn post again';
   text(ctx, next, w / 2, h / 2 + 196, 19, '#ffd76a', 'center', 800);
   text(ctx, 'R replay leg · T title', w / 2, h / 2 + 228, 14, '#bfe9ff', 'center', 600);

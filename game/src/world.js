@@ -94,7 +94,7 @@ export function createGame(seed = 7, legIndex = 0, carryScore = 0) {
     windDir: rng() * Math.PI * 2, windSpeed: leg.windBase, gust: 0,
     objectiveIndex: 0, stall: false, inStorm: false, shake: 0,
     message: `Throttle up (Shift) — take off from ${route.start}`, messageTime: 6,
-    landingGrade: null, endReason: null, propAngle: 0, dropCooldown: 0,
+    landingGrade: null, endReason: null, propAngle: 0, dropCooldown: 0, goAround: false,
   };
 }
 
@@ -104,6 +104,8 @@ function addScore(s, pts) { s.score += pts; s.legScore += pts; }
 
 function finishLanding(s, events) {
   const sink = -s.vspeed;
+  // A hard arrival bends the gear instead of ending the flight outright.
+  if (sink > 5.5) s.hull = Math.max(1, s.hull - (sink - 5.5) * 6);
   const gentle = sink < 3.2 && Math.abs(s.roll) < 0.35;
   const pts = gentle ? SCORE.smoothLanding : SCORE.firmLanding;
   addScore(s, pts);
@@ -200,12 +202,12 @@ export function step(s, dt, input = {}) {
       const onStrip = Math.abs(along) < end.len / 2 && Math.abs(across) < end.wid / 2 + 16;
       const aligned = Math.abs(angleWrap(s.heading - end.heading)) < 1.0 || Math.abs(angleWrap(s.heading - end.heading - Math.PI)) < 1.0;
       const obj = currentObjective(s);
-      if (onStrip && aligned && s.speed < 62 && s.vspeed > -7 && obj && obj.type === 'land') {
+      if (onStrip && aligned && s.speed < 62 && s.vspeed > -8.5 && obj && obj.type === 'land') {
         s.y = end.elev + 2;
         finishLanding(s, events);
         return events;
       }
-      if (onStrip && s.speed < 62 && s.vspeed > -7) {
+      if (onStrip && s.speed < 62 && s.vspeed > -8.5) {
         s.phase = 'takeoff'; s.y = ground + 2; s.pitch = 0;
         s.route = { ...s.route, start: s.route.end };
         s.message = obj && obj.type !== 'land' ? 'That strip is for later — finish the route first, then land' : 'Touchdown! Roll out and stop';
@@ -213,7 +215,7 @@ export function step(s, dt, input = {}) {
         return events;
       }
       s.phase = 'crashed';
-      s.endReason = ground < 3 ? 'Ditched in the sea' : s.vspeed <= -7 ? 'Came down too hard' : 'Flew into terrain';
+      s.endReason = ground < 3 ? 'Ditched in the sea' : s.vspeed <= -8.5 ? 'Came down too hard' : 'Flew into terrain';
       s.hull = 0; events.push('crash');
       return events;
     }
@@ -280,6 +282,28 @@ export function step(s, dt, input = {}) {
   return events;
 }
 
+/**
+ * Landing guidance for the destination strip: position in runway coordinates,
+ * glide-path deviation and alignment. Shared by the HUD approach indicator and
+ * the autopilot, so the cues a human flies by are the ones the tests exercise.
+ * along < 0 on approach, across = metres right of centreline, glideErr > 0 high.
+ */
+export function landingGuidance(s) {
+  const end = RUNWAYS[s.route.end];
+  const dx = s.x - end.x, dz = s.z - end.z;
+  const along = dx * Math.sin(end.heading) + dz * Math.cos(end.heading);
+  const across = dx * Math.cos(end.heading) - dz * Math.sin(end.heading);
+  const glideAlt = end.elev + 3 + Math.max(0, -along) * 0.16;
+  return {
+    along, across, glideAlt, glideErr: s.y - glideAlt,
+    headingErr: angleWrap(s.heading - end.heading),
+    dist: Math.hypot(dx, dz),
+    onCentreline: Math.abs(across) < 34,
+    onGlide: Math.abs(s.y - glideAlt) < 18,
+    aligned: Math.abs(angleWrap(s.heading - end.heading)) < 0.35,
+  };
+}
+
 /** A competent autopilot used by tests and the title-screen attract flight. */
 export function autopilotInput(s) {
   const obj = currentObjective(s);
@@ -288,28 +312,52 @@ export function autopilotInput(s) {
     return { throttleDelta: 1, pitch: s.speed > 42 ? 0.75 : 0, roll: 0 };
   }
   let tx = obj.x, tz = obj.z, ty = obj.type === 'ring' ? obj.y : obj.type === 'drop' ? terrainHeight(obj.x, obj.z) + 95 : obj.y + 55;
+  let wantThrottle = obj.type === 'drop' && dist2d(s.x, s.z, obj.x, obj.z) < 500 ? 0.5 : 0.78;
   if (obj.type === 'land') {
     const end = RUNWAYS[s.route.end];
-    const dx = s.x - end.x, dz = s.z - end.z;
-    const along = dx * Math.sin(end.heading) + dz * Math.cos(end.heading);
-    if (along > 110 && s.y > 28) { // overshot: go around via the approach fix
-      tx = end.x - Math.sin(end.heading) * 820; tz = end.z - Math.cos(end.heading) * 820; ty = 115;
-    } else { // pure pursuit of a point on the extended centreline ahead of us
-      const aim = Math.min(170, Math.max(-820, along + 520));
+    const g = landingGuidance(s);
+    // Go around rather than force a bad approach: overshot, or low and well
+    // off the centreline / badly misaligned. Rejoin via the approach fix.
+    if (!s.goAround && ((g.along > 110 && s.y > 28) ||
+        (g.along > -260 && s.y < g.glideAlt + 26 && (Math.abs(g.across) > 52 || Math.abs(g.headingErr) > 0.62)))) {
+      s.goAround = true;
+    }
+    if (s.goAround && g.along < -560 && Math.abs(g.across) < 170) s.goAround = false;
+    if (s.goAround) {
+      tx = end.x - Math.sin(end.heading) * 860; tz = end.z - Math.cos(end.heading) * 860; ty = 118;
+      wantThrottle = 0.72;
+    } else {
+      // Short-lookahead pursuit of the extended centreline: strong cross-track
+      // correction while there is still altitude to use it.
+      const aim = Math.min(150, Math.max(-860, g.along + 360));
       tx = end.x + Math.sin(end.heading) * aim; tz = end.z + Math.cos(end.heading) * aim;
-      ty = along < -500 ? 118 : Math.max(end.elev + 3, (-along / 430) * 82);
+      ty = Math.min(126, g.glideAlt);
+      wantThrottle = g.dist < 1800 ? 0.19 : 0.62;
     }
   }
-  const desired = Math.atan2(tx - s.x, tz - s.z);
+  // Crab into the wind: aim the nose upwind so the ground track, not just the
+  // heading, points at the target (the sim drifts the aircraft at 0.55 x wind).
+  let desired = Math.atan2(tx - s.x, tz - s.z);
+  const windNow = (s.windSpeed + s.gust) * 0.55;
+  const rightWind = Math.sin(s.windDir) * windNow * Math.cos(desired)
+    - Math.cos(s.windDir) * windNow * Math.sin(desired);
+  desired -= Math.asin(clamp(rightWind / Math.max(26, s.speed), -0.45, 0.45));
   const err = angleWrap(desired - s.heading);
-  const roll = clamp(err * 1.5, -1, 1);
+  const roll = clamp(err * 1.8, -1, 1);
   const altErr = ty - s.y;
-  let pitch = clamp(altErr / (obj.type === 'land' ? 170 : 90), -0.55, 0.85);
+  let pitch = clamp(altErr / 90, -0.5, 0.85);
+  if (obj.type === 'land' && !s.goAround) {
+    // Fly a sink rate, not just an attitude: glide-slope feedforward plus
+    // altitude-error correction, flaring to a gentle sink near the ground.
+    const maxSink = s.y < 30 ? 3.4 : s.y < 54 ? 5.6 : 8.6;
+    const wantVspeed = clamp(altErr * 0.18 - s.speed * 0.16, -maxSink, 5);
+    pitch = clamp(Math.asin(clamp(wantVspeed / Math.max(24, s.speed * 0.82), -0.4, 0.4)) / 0.42, -0.85, 0.9);
+  }
   const aheadGround = terrainHeight(s.x + Math.sin(s.heading) * 260, s.z + Math.cos(s.heading) * 260);
   if (obj.type !== 'land' && aheadGround > s.y - 42) pitch = Math.max(pitch, 0.55);
-  if (s.speed < 40) pitch = Math.min(pitch, -0.15);
+  if (obj.type === 'land' && s.goAround) pitch = Math.max(pitch, 0.3);
+  if (s.speed < 40) pitch = Math.min(pitch, obj.type === 'land' ? 0.05 : -0.15);
   const dist = dist2d(s.x, s.z, obj.x, obj.z);
-  const wantThrottle = obj.type === 'land' && dist < 1700 ? 0.30 : obj.type === 'drop' && dist < 500 ? 0.5 : 0.78;
   const drop = obj.type === 'drop' && dist < 135 && Math.abs(err) < 0.5 && s.cargo > 0;
   return { roll, pitch, throttleDelta: clamp((wantThrottle - s.throttle) * 3, -1, 1), drop };
 }

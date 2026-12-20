@@ -5,6 +5,7 @@ import { render, touchButtons } from './render.js';
 import { Input } from './input.js';
 import { SoundBank } from './audio.js';
 import { stageShot } from './shots.js';
+import { loadBest, recordLeg } from './records.js';
 
 const canvas = document.getElementById('game');
 const statusEl = document.getElementById('status');
@@ -15,7 +16,8 @@ const shot = params.get('shot');
 
 let state, screen = 'title', selectedLeg = 0, campaignScore = 0;
 const sound = new SoundBank();
-const ui = { screen, selectedLeg, muted: false, touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
+const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+const ui = { screen, selectedLeg, muted: false, best: loadBest(storage), newBest: false, touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
 
 function attractState(leg) {
   const s = createGame(seed, leg);
@@ -26,6 +28,7 @@ function attractState(leg) {
 function startLeg(leg, carry = 0) {
   state = createGame(seed, leg, carry);
   campaignScore = carry;
+  ui.newBest = false;
   screen = 'playing';
   statusEl.textContent = `${state.leg.name}. ${state.leg.blurb}`;
 }
@@ -124,6 +127,8 @@ function frame(now) {
       }
       if (screen === 'playing' && state.phase === 'landed') {
         screen = 'grade';
+        const rec = recordLeg(storage, { score: state.legScore, grade: state.landingGrade.grade, leg: state.legIndex + 1 });
+        ui.best = rec.best; ui.newBest = rec.isNew;
         statusEl.textContent = `Mail delivered. Grade ${state.landingGrade.grade}, score ${state.score}.`;
       }
       if (screen === 'playing' && state.phase === 'crashed') {
