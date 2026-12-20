@@ -75,7 +75,17 @@ carries across legs.
   wind readout and a live chart minimap with the route line.
 - A real little flight model: throttle/drag/climb trade, stall, coordinated
   turns, veering wind with gusts, storm turbulence that damages the hull, bird
-  strikes, fuel burn, touch-and-go rollouts and graded landings.
+  strikes, fuel burn, touch-and-go rollouts and graded landings. A hard
+  arrival (sink up to 8.5 m/s) bends the gear and costs hull instead of
+  ending the flight outright.
+- Final-approach guidance on the last objective: a centreline needle (metres
+  left/right of the strip, with a bank hint) plus PAPI-style glide lights
+  (white = high, red = low), driven by the same `landingGuidance()` the
+  autopilot flies — including its go-around when an approach is overshot or
+  badly misaligned.
+- Best-leg record kept in `localStorage`: the title screen shows your best
+  leg score/grade and the grade screen stamps a new best. Storage failures
+  (private mode etc.) are ignored, never fatal.
 - Day progression (dawn → day → dusk palettes, sun position, fog) across legs
   and within a leg.
 - Synthesized WebAudio only — engine hum tied to throttle, wind noise tied to
@@ -90,12 +100,14 @@ carries across legs.
 
 Headless sim tests (Node, driving `game/src/world.js` directly) — 18/18 pass:
 
-- Autopilot flies and lands all three legs on seed 7: leg 1 in 90 s (6/6 rings,
-  1/1 drops, score 3511, grade B), leg 2 in 102 s (8/8 rings, 2/2 drops, 4655,
-  grade A), leg 3 in 126 s (10/10 rings, 2/2 drops, 5167, grade A).
-- Across 6 seeds × 3 legs the autopilot lands 14/18 (the rest are approach
-  crashes in strong seeded crosswinds — a human can go around; the autopilot
-  is deliberately simple).
+- Autopilot flies and lands all three legs on seed 7: leg 1 in 100 s (6/6
+  rings, 1/1 drops, score 3462, grade B), leg 2 in 107 s (8/8 rings, 2/2
+  drops, 4626, grade A), leg 3 in 139 s (10/10 rings, 2/2 drops, 5102,
+  grade A).
+- The autopilot now crabs into the wind, flies a sink-rate glide slope with a
+  flare, and goes around on a bad approach instead of forcing it: it lands
+  18/18 across the test suite's 6 seeds × 3 legs, 30/30 across 10 seeds, and
+  60/60 across seeds 1–20 × 3 legs (measured headlessly, same sim).
 - Ring scoring, parcel-drop scoring, stall at idle throttle, nose-down crash
   path, fuel monotonicity, no NaN in state, and bit-identical determinism for
   repeated seed+input runs all verified.
@@ -116,6 +128,7 @@ game/src/render.js     pseudo-3D renderer, HUD, overlays
 game/src/input.js      keyboard / mouse / touch
 game/src/audio.js      synthesized WebAudio
 game/src/shots.js      deterministic screenshot staging
+game/src/records.js    best-leg localStorage record (storage injected, testable)
 game/src/main.js       screens, fixed-step loop, wiring
 main.ts                hand-in: copies game/ + screenshots/, writes dossier.json
 serve.ts               local static server for game/
