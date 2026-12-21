@@ -43,7 +43,101 @@ const ROUTES = [
   { start: 'Port Saffron', end: 'Ternfield',
     via: [[1750, 1200, 145], [2050, 1750, 235], [1750, 2150, 245], [1100, 1900, 205], [600, 1400, 185], [350, 800, 165], [620, 100, 175], [700, -330, 195], [430, -800, 145], [120, -1200, 95]],
     drops: [{ x: 2100, z: 2050, label: 'Widow Peak lookout', after: 1 }, { x: 620, z: -420, label: 'Gullspire beacon', after: 7 }] },
+  { start: 'Ternfield', end: 'Port Saffron',
+    via: [[260, -1240, 92], [620, -1120, 118], [980, -1210, 100], [1240, -1245, 88], [1500, -920, 118], [1620, -480, 142], [1460, -60, 128], [1660, 300, 108], [1780, 520, 88], [1685, 625, 68]],
+    drops: [{ x: 1150, z: -1250, label: 'Kelp Shallows buoy', after: 3 }, { x: 1550, z: 760, label: 'Port Saffron harbour mail', after: 8 }] },
+  { start: 'Ternfield', end: 'Lantern Rock',
+    via: [[-380, -1220, 110], [-720, -880, 150], [-1180, -720, 170], [-1650, -520, 185], [-2050, -320, 175], [-1980, 120, 205], [-1680, 380, 245], [-1450, 850, 200], [-1280, 1350, 165], [-1180, 1720, 125], [-1120, 1920, 88]],
+    drops: [{ x: -700, z: -850, label: 'Moth Island post', after: 1 }, { x: -2100, z: -300, label: 'Little Anvil forge', after: 4 }, { x: -1650, z: 350, label: 'Ember Isle forge', after: 6 }] },
+  { start: 'Lantern Rock', end: 'Ternfield',
+    via: [[-1320, 1620, 145], [-1580, 1080, 205], [-1720, 620, 250], [-1620, 300, 245], [-1380, -80, 205], [-1020, -420, 175], [-720, -840, 150], [-430, -1080, 120], [-220, -1300, 92], [-90, -1430, 62]],
+    drops: [{ x: -1650, z: 350, label: 'Ember Isle forge', after: 3 }, { x: -700, z: -850, label: 'Moth Island post', after: 6 }, { x: 0, z: -1500, label: 'Ternfield post office', after: 8 }] },
+  { start: 'Port Saffron', end: 'Lantern Rock',
+    via: [[1720, 1120, 130], [1980, 1580, 205], [2080, 2020, 250], [1680, 2220, 225], [1150, 2080, 190], [620, 1780, 160], [300, 1400, 125], [-80, 1580, 150], [-520, 1820, 130], [-850, 1980, 95], [-990, 2030, 70]],
+    drops: [{ x: 2100, z: 2050, label: 'Widow Peak lookout', after: 2 }, { x: 420, z: 1250, label: 'Brine Cay jetty', after: 6 }, { x: -1050, z: 2050, label: 'Lantern Rock light', after: 9 }] },
+  { start: 'Ternfield', end: 'Port Saffron',
+    via: [[180, -1080, 95], [420, -720, 140], [700, -330, 185], [760, 180, 165], [620, 760, 140], [430, 1220, 115], [820, 1180, 125], [1220, 1020, 110], [1520, 900, 88], [1600, 800, 66]],
+    drops: [{ x: 620, z: -420, label: 'Gullspire beacon', after: 2 }, { x: 420, z: 1250, label: 'Brine Cay jetty', after: 5 }, { x: 1550, z: 760, label: 'Port Saffron harbour mail', after: 8 }] },
+  { start: 'Lantern Rock', end: 'Ternfield',
+    via: [[-620, 2080, 150], [-80, 2200, 180], [520, 2180, 210], [1250, 2140, 235], [1980, 2060, 255], [1750, 1500, 220], [1200, 1050, 195], [700, 620, 175], [620, 60, 180], [660, -380, 195], [430, -820, 145], [140, -1200, 98]],
+    drops: [{ x: 2100, z: 2050, label: 'Widow Peak lookout', after: 4 }, { x: 620, z: -420, label: 'Gullspire beacon', after: 9 }] },
 ];
+
+// ---- seeded contracts -----------------------------------------------------------
+// 36 playable contracts per seed, generated deterministically: a departure gate,
+// ring route detouring via two islands, 2-3 parcel drops, an approach gate, and one
+// of six weather profiles (dawn / squall / dusk / night / fog / thermal, six each).
+// Same seed + index always yields the same contract, so ?seed=N reshuffles the board.
+export const CONTRACT_COUNT = 36;
+const CARGO = ['Vaccine crates', 'Chart tubes', 'Lighthouse oil', 'Seed sacks', 'Radio valves',
+  'Harbour ledgers', 'Medicine chest', 'Sailcloth bolts', 'Tea chests', 'Instrument cases',
+  'Rescue flares', 'Wedding mail'];
+const PROFILES = [
+  { key: 'dawn', timeOfDay: 0.24, windBase: 3, stormCount: 0, birdCount: 5 },
+  { key: 'squall', timeOfDay: 0.55, windBase: 8, stormCount: 3, birdCount: 4 },
+  { key: 'dusk', timeOfDay: 0.85, windBase: 6, stormCount: 1, birdCount: 6 },
+  { key: 'night', timeOfDay: 0.97, windBase: 5, stormCount: 1, birdCount: 2, night: true },
+  { key: 'fog', timeOfDay: 0.44, windBase: 4, stormCount: 1, birdCount: 4, fog: 0.8 },
+  { key: 'thermal', timeOfDay: 0.48, windBase: 6, stormCount: 1, birdCount: 5, thermalCount: 3 },
+];
+
+export function generateContract(seed = 7, index = 0) {
+  const idx = ((index % CONTRACT_COUNT) + CONTRACT_COUNT) % CONTRACT_COUNT;
+  const rng = makeRng(seed * 7919 + idx * 104729 + 17);
+  const runwayNames = Object.keys(RUNWAYS);
+  const startName = runwayNames[Math.floor(rng() * runwayNames.length)];
+  const ends = runwayNames.filter((n) => n !== startName);
+  const endName = ends[Math.floor(rng() * ends.length)];
+  const pool = ISLANDS.filter((i) => i.name !== startName && i.name !== endName);
+  const pick = () => pool.splice(Math.floor(rng() * pool.length), 1)[0];
+  const viaIslands = [pick(), pick()];
+  const start = RUNWAYS[startName], end = RUNWAYS[endName];
+  // Waypoints: departure gate along the take-off heading, the two islands, then
+  // the approach gate on the extended centreline, so every contract is flyable
+  // with the same take-off and landing geometry as the campaign legs.
+  const gates = [
+    { x: start.x + Math.sin(start.heading) * 680, z: start.z + Math.cos(start.heading) * 680 },
+    ...viaIslands.map((i) => ({ x: i.x, z: i.z })),
+    { x: end.x - Math.sin(end.heading) * 780, z: end.z - Math.cos(end.heading) * 780 },
+  ];
+  const via = [];
+  let length = 0;
+  for (let g = 0; g < gates.length - 1; g++) {
+    const a = gates[g], b = gates[g + 1];
+    const d = dist2d(a.x, a.z, b.x, b.z); length += d;
+    const n = Math.max(1, Math.round(d / 640));
+    const px = -(b.z - a.z) / (d || 1), pz = (b.x - a.x) / (d || 1);
+    for (let j = g === 0 ? 0 : 1; j <= n; j++) {
+      const t = j / n;
+      const off = (rng() - 0.5) * 340 * Math.sin(Math.PI * t);
+      const x = Math.round(a.x + (b.x - a.x) * t + px * off);
+      const z = Math.round(a.z + (b.z - a.z) * t + pz * off);
+      const y = Math.round(clamp(terrainHeight(x, z) + 78 + rng() * 42, 88, 262));
+      via.push([x, z, y]);
+    }
+  }
+  // Final ring sits on the approach gate, low enough to start the glide.
+  via[via.length - 1] = [gates.at(-1).x, gates.at(-1).z, 82];
+  const nearestRing = (x, z) => via.reduce((best, p, i) =>
+    dist2d(p[0], p[1], x, z) < dist2d(via[best][0], via[best][1], x, z) ? i : best, 0);
+  const drops = viaIslands.map((i) => ({ x: i.x, z: i.z, label: `${i.name} drop`, after: nearestRing(i.x, i.z) }));
+  if (rng() < 0.5) drops.push({ x: end.x, z: end.z, label: `${endName} delivery`, after: Math.max(0, via.length - 2) });
+  drops.sort((a, b) => a.after - b.after);
+  const profile = PROFILES[(idx + Math.abs(seed)) % PROFILES.length];
+  const cargo = CARGO[Math.floor(rng() * CARGO.length)];
+  const leg = {
+    id: `C${idx + 1}`, name: `Contract ${String(idx + 1).padStart(2, '0')} · ${cargo}`,
+    route: `${startName} → ${viaIslands[0].name} → ${viaIslands[1].name} → ${endName}`,
+    fuel: 100, par: Math.round(length / 52) + 110,
+    blurb: `${cargo} for ${endName}: ${via.length} rings, ${drops.length} drops, ${profile.key} weather.`,
+    ...profile,
+  };
+  return { index: idx, cargo, profile: profile.key, leg, route: { start: startName, end: endName, via, drops } };
+}
+
+export const generateContracts = (seed = 7) =>
+  Array.from({ length: CONTRACT_COUNT }, (_, i) => generateContract(seed, i));
+
 
 export function terrainHeight(x, z) {
   for (const rw of Object.values(RUNWAYS)) {
@@ -60,10 +154,11 @@ export function terrainHeight(x, z) {
   return h;
 }
 
-export function createGame(seed = 7, legIndex = 0, carryScore = 0, refitId = 'standard') {
-  const leg = LEGS[legIndex];
-  const route = ROUTES[legIndex];
-  const rng = makeRng(seed * 1000 + legIndex * 77 + 13);
+export function createGame(seed = 7, legIndex = 0, carryScore = 0, refitId = 'standard', contractIndex = null) {
+  const contract = contractIndex === null || contractIndex === undefined ? null : generateContract(seed, contractIndex);
+  const leg = contract ? contract.leg : LEGS[legIndex];
+  const route = contract ? contract.route : ROUTES[legIndex];
+  const rng = makeRng(seed * 1000 + (contract ? 5000 + contract.index * 131 : legIndex * 77) + 13);
   const start = RUNWAYS[route.start];
   const end = RUNWAYS[route.end];
 
@@ -86,7 +181,7 @@ export function createGame(seed = 7, legIndex = 0, carryScore = 0, refitId = 'st
       heading: rng() * Math.PI * 2, speed: 13 + rng() * 8, phase: rng() * 9, hit: false });
   }
 
-  // Ridge thermals (Leg 6): columns of rising air over the high ground.
+  // Ridge thermals (Legs 6/9/12 and thermal contracts): rising-air columns.
   const thermals = [];
   for (let i = 0; i < (leg.thermalCount || 0); i++) {
     const p = route.via[Math.min(route.via.length - 1, 1 + i * 3)];
@@ -96,7 +191,7 @@ export function createGame(seed = 7, legIndex = 0, carryScore = 0, refitId = 'st
 
   const back = 150;
   return {
-    seed, legIndex, leg, route, objectives, storms, birds, thermals, refit, fog: leg.fog || 0,
+    seed, legIndex: contract ? -1 : legIndex, contract, leg, route, objectives, storms, birds, thermals, refit, fog: leg.fog || 0,
     phase: 'takeoff',           // takeoff | flying | landed | crashed
     x: start.x - Math.sin(start.heading) * back,
     z: start.z - Math.cos(start.heading) * back,
@@ -126,15 +221,16 @@ function finishLanding(s, events) {
   const gentle = sink < 3.2 && Math.abs(s.roll) < 0.35;
   const pts = gentle ? SCORE.smoothLanding : SCORE.firmLanding;
   addScore(s, pts);
-  const par = [150, 210, 270, 230, 220, 300][s.legIndex] ?? 240;
+  const par = s.leg.par ?? 240;
   const timeBonus = Math.max(0, Math.round((par - s.time) * SCORE.timeBonusPerSecond));
   const hullBonus = Math.round(s.hull) * SCORE.hullPerPoint;
   const fuelBonus = Math.round(s.fuel) * SCORE.fuelPerPoint;
   addScore(s, timeBonus + hullBonus + fuelBonus);
   s.landingGrade = {
     sink: Math.round(sink * 10) / 10, gentle, landingPts: pts, timeBonus, hullBonus, fuelBonus,
-    total: s.legScore, rings: s.ringsHit, drops: s.dropsHit,
-    grade: s.legScore > 5200 ? 'S' : s.legScore > 4200 ? 'A' : s.legScore > 3200 ? 'B' : s.legScore > 2200 ? 'C' : 'D',
+    total: s.legScore, rings: s.ringsHit, drops: s.dropsHit, par, time: Math.round(s.time),
+    grade: (() => { const ratio = s.legScore / (s.route.via.length * 350 + s.route.drops.length * 850 + 1600);
+      return ratio >= 0.88 ? 'S' : ratio >= 0.72 ? 'A' : ratio >= 0.58 ? 'B' : ratio >= 0.42 ? 'C' : 'D'; })(),
   };
   s.phase = 'landed';
   s.message = `Delivered! Grade ${s.landingGrade.grade} — ${s.legScore} pts this leg`;

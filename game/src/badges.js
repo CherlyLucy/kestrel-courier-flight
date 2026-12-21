@@ -1,4 +1,4 @@
-// Twelve mail-run badges. Pure and DOM-free: evaluateBadges reads a finished
+// Eighteen mail-run badges. Pure and DOM-free: evaluateBadges reads a finished
 // leg's state, records.js persists the earned set. Every badge is earnable in
 // normal play and checked by the headless tests against real autopilot legs.
 export const BADGES = [
@@ -14,6 +14,12 @@ export const BADGES = [
   { id: 'fog-runner', name: 'Fog Runner', how: 'Finish the Fogbound Rescue' },
   { id: 'thermal', name: 'Thermal Surfer', how: 'Ride thermals 3 s+ in a leg' },
   { id: 'grand-circuit', name: 'Grand Circuit', how: 'Finish Leg 6, the Thermal Ridge' },
+  { id: 'triple-drop', name: 'Triple Drop', how: 'Deliver 3 parcels in one flight' },
+  { id: 'gale-rider', name: 'Gale Rider', how: 'Finish a gale leg (wind 8+), hull 50%+' },
+  { id: 'all-weather', name: 'All-Weather Post', how: 'Finish a fog + storm flight' },
+  { id: 'express', name: 'Express Post', how: 'Earn a 400+ time bonus' },
+  { id: 'contract-pilot', name: 'Contract Pilot', how: 'Finish any seeded contract' },
+  { id: 'archipelago-ace', name: 'Archipelago Ace', how: 'Finish Leg 12, the Finale' },
 ];
 
 /** Badge ids earned by a landed leg state (empty unless phase is 'landed'). */
@@ -32,6 +38,12 @@ export function evaluateBadges(s) {
   if (s.leg.fog) earned.push('fog-runner');
   if ((s.thermalTime || 0) >= 3) earned.push('thermal');
   if (s.legIndex === 5) earned.push('grand-circuit');
+  if (s.dropsHit >= 3) earned.push('triple-drop');
+  if ((s.leg.windBase || 0) >= 8 && s.hull >= 50) earned.push('gale-rider');
+  if (s.leg.fog && s.leg.stormCount >= 1) earned.push('all-weather');
+  if ((g.timeBonus || 0) >= 400) earned.push('express');
+  if (s.contract) earned.push('contract-pilot');
+  if (s.legIndex === 11) earned.push('archipelago-ace');
   return earned;
 }
 

@@ -1,6 +1,6 @@
 // Kestrel Courier — Archipelago Air Post. Entry point: screens, fixed-step loop,
 // input wiring, sound events, touch buttons and screenshot staging.
-import { createGame, step, autopilotInput } from './world.js';
+import { createGame, step, autopilotInput, generateContracts, CONTRACT_COUNT } from './world.js';
 import { render, touchButtons } from './render.js';
 import { Input } from './input.js';
 import { SoundBank } from './audio.js';
@@ -16,24 +16,29 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 7;
 const shot = params.get('shot');
 
-let state, screen = 'title', selectedLeg = 0, campaignScore = 0, refitId = 'standard';
+let state, screen = 'title', selectedLeg = 0, selectedContract = null, campaignScore = 0, refitId = 'standard';
+const CONTRACTS = generateContracts(seed);
 const sound = new SoundBank();
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-const ui = { screen, selectedLeg, camera: 'chase', muted: false, best: loadBest(storage), newBest: false, refit: refitId, badges: loadBadges(storage), freshBadges: [], touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
+const ui = { screen, selectedLeg, contract: null, contractInfo: null, camera: 'chase', muted: false, best: loadBest(storage), newBest: false, refit: refitId, badges: loadBadges(storage), freshBadges: [], touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
 
 function attractState(leg) {
-  const s = createGame(seed, leg, 0, refitId);
+  const s = createGame(seed, leg, 0, refitId, selectedContract);
   const a = s.route.via[0], b = s.route.via[Math.min(2, s.route.via.length - 1)];
   Object.assign(s, { phase: 'flying', x: a[0], y: a[2] + 25, z: a[1], heading: Math.atan2(b[0] - a[0], b[1] - a[1]),
     speed: 70, throttle: 0.74, message: '', messageTime: 0, objectiveIndex: 1 });
   return s;
 }
 function startLeg(leg, carry = 0) {
-  state = createGame(seed, leg, carry, refitId);
+  state = createGame(seed, leg, carry, refitId, selectedContract);
   campaignScore = carry;
   ui.newBest = false; ui.freshBadges = [];
   screen = 'playing';
   statusEl.textContent = `${state.leg.name}. ${state.leg.blurb}`;
+}
+function restartCurrent() {
+  if (state.contract) { selectedContract = state.contract.index; startLeg(0, campaignScore); }
+  else { selectedContract = null; startLeg(state.legIndex, campaignScore); }
 }
 if (shot) {
   const staged = stageShot(shot, seed);
@@ -50,7 +55,17 @@ function onAction(key) {
   sound.ensure();
   if (shot) return;
   if (screen === 'title') {
-    if (['1','2','3','4','5','6'].includes(key)) { selectedLeg = Number(key) - 1; state = attractState(selectedLeg); }
+    const legKeys = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, '8': 7, '9': 8, '0': 9, '-': 10, '=': 11 };
+    if (key in legKeys) { selectedLeg = legKeys[key]; selectedContract = null; state = attractState(selectedLeg); }
+    else if (key === 'arrowleft' || key === 'arrowright') {
+      selectedLeg = (selectedLeg + (key === 'arrowright' ? 1 : LEGS.length - 1)) % LEGS.length;
+      selectedContract = null; state = attractState(selectedLeg);
+    }
+    else if (key === 'g') {
+      selectedContract = selectedContract === null ? 0 : (selectedContract + 1) % CONTRACT_COUNT;
+      state = attractState(selectedLeg);
+    }
+    else if (key === 'l') { selectedContract = null; state = attractState(selectedLeg); }
     else if (key === 'q') {
       const i = REFITS.findIndex((r) => r.id === refitId);
       refitId = REFITS[(i + 1) % REFITS.length].id; ui.refit = refitId; state = attractState(selectedLeg);
@@ -61,23 +76,24 @@ function onAction(key) {
     if (key === 'c') ui.camera = ui.camera === 'cockpit' ? 'chase' : 'cockpit';
     else if (key === 'p' || key === 'escape') screen = 'paused';
     else if (key === 'h') screen = 'help';
-    else if (key === 'r') startLeg(state.legIndex, campaignScore);
+    else if (key === 'r') restartCurrent();
     else if (key === 't') { screen = 'title'; state = attractState(selectedLeg); }
   } else if (screen === 'paused') {
     if (key === 'c') ui.camera = ui.camera === 'cockpit' ? 'chase' : 'cockpit';
     else if (key === 'p' || key === 'escape' || key === 'enter') screen = 'playing';
-    else if (key === 'r') startLeg(state.legIndex, campaignScore);
+    else if (key === 'r') restartCurrent();
     else if (key === 't') { screen = 'title'; state = attractState(selectedLeg); }
   } else if (screen === 'help') {
     if (key === 'h' || key === 'escape' || key === 'enter') screen = state.phase === 'takeoff' && state.time === 0 ? 'title' : 'playing';
   } else if (screen === 'grade') {
     if (key === 'enter') {
-      if (state.legIndex < LEGS.length - 1) startLeg(state.legIndex + 1, state.score);
-      else startLeg(0, 0);
-    } else if (key === 'r') startLeg(state.legIndex, campaignScore);
+      if (state.contract) { selectedContract = (state.contract.index + 1) % CONTRACT_COUNT; startLeg(0, state.score); }
+      else if (state.legIndex < LEGS.length - 1) { selectedLeg = state.legIndex + 1; startLeg(selectedLeg, state.score); }
+      else { selectedLeg = 0; startLeg(0, 0); }
+    } else if (key === 'r') restartCurrent();
     else if (key === 't') { screen = 'title'; selectedLeg = 0; state = attractState(0); }
   } else if (screen === 'crashed') {
-    if (key === 'enter' || key === 'r') startLeg(state.legIndex, campaignScore);
+    if (key === 'enter' || key === 'r') restartCurrent();
     else if (key === 't') { screen = 'title'; state = attractState(selectedLeg); }
   }
   if (key === 'm') ui.muted = sound.toggleMute();
@@ -140,8 +156,10 @@ function frame(now) {
       }
       if (screen === 'playing' && state.phase === 'landed') {
         screen = 'grade';
-        const rec = recordLeg(storage, { score: state.legScore, grade: state.landingGrade.grade, leg: state.legIndex + 1 });
-        ui.best = rec.best; ui.newBest = rec.isNew;
+        if (!state.contract) {
+          const rec = recordLeg(storage, { score: state.legScore, grade: state.landingGrade.grade, leg: state.legIndex + 1 });
+          ui.best = rec.best; ui.newBest = rec.isNew;
+        }
         const brec = recordBadges(storage, evaluateBadges(state));
         ui.badges = brec.badges; ui.freshBadges = brec.fresh;
         statusEl.textContent = `Mail delivered. Grade ${state.landingGrade.grade}, score ${state.score}.`;
@@ -154,6 +172,7 @@ function frame(now) {
   }
   sound.update(state.throttle, state.speed, state.inStorm, screen === 'playing');
   ui.screen = screen; ui.selectedLeg = selectedLeg; ui.refit = refitId;
+  ui.contract = selectedContract; ui.contractInfo = selectedContract === null ? null : CONTRACTS[selectedContract];
   render(ctx, innerWidth, innerHeight, state, ui, time);
 }
 requestAnimationFrame(frame);

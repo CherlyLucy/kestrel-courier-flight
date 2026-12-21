@@ -863,41 +863,45 @@ function drawTitle(ctx, w, h, s, ui, time) {
   const bob = Math.sin(time * 1.4) * 3;
   text(ctx, 'KESTREL COURIER', w / 2, h * 0.085 + bob, Math.min(64, w * 0.055), '#ffffff', 'center', 900);
   text(ctx, '—  A R C H I P E L A G O   A I R   P O S T  —', w / 2, h * 0.085 + 44 + bob, 18, '#ffd76a', 'center', 800);
-  text(ctx, '6 mail legs · 50 sky-rings · 11 parcel drops · dawn, squall, dusk, night, fog & thermals', w / 2, h * 0.085 + 72 + bob, 16.5, '#d9f1ff', 'center', 700);
-  // Leg cards, 3 x 2.
-  const cardW = Math.min(368, w * 0.305), cardH = Math.min(122, h * 0.17), gap = 14;
-  const totalW = cardW * 3 + gap * 2, x0 = w / 2 - totalW / 2, y0 = h * 0.235;
+  text(ctx, '12 mail legs · 114 sky-rings · 27 parcel drops · 36 seeded contracts · 18 badges · 6 refits', w / 2, h * 0.085 + 72 + bob, 16.5, '#d9f1ff', 'center', 700);
+  // Leg cards, 4 x 3.
+  const cardW = Math.min(292, w * 0.235), cardH = Math.min(90, h * 0.125), gap = 10;
+  const totalW = cardW * 4 + gap * 3, x0 = w / 2 - totalW / 2, y0 = h * 0.225;
   LEGS.forEach((leg, i) => {
-    const x = x0 + (i % 3) * (cardW + gap), y = y0 + Math.floor(i / 3) * (cardH + gap);
-    const sel = ui.selectedLeg === i;
+    const x = x0 + (i % 4) * (cardW + gap), y = y0 + Math.floor(i / 4) * (cardH + gap);
+    const sel = ui.contract === null || ui.contract === undefined ? ui.selectedLeg === i : false;
     panel(ctx, x, y, cardW, cardH, sel ? 0.85 : 0.58);
     if (sel) { rr(ctx, x, y, cardW, cardH, 12); ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3; ctx.stroke(); }
-    text(ctx, leg.name, x + 16, y + 22, 16.5, sel ? '#ffd76a' : '#ffffff', 'left', 800);
-    text(ctx, leg.route, x + 16, y + 44, 12, '#bfe9ff', 'left', 700);
-    const words = leg.blurb.split(' '); let line = '', ly = y + 66;
-    ctx.font = '500 12.5px "Segoe UI", system-ui, sans-serif';
+    text(ctx, leg.name, x + 12, y + 19, 14.5, sel ? '#ffd76a' : '#ffffff', 'left', 800);
+    text(ctx, leg.route, x + 12, y + 37, 10.5, '#bfe9ff', 'left', 700);
+    const words = leg.blurb.split(' '); let line = '', ly = y + 55;
+    ctx.font = '500 11.5px "Segoe UI", system-ui, sans-serif';
     for (const word of words) {
-      if (ctx.measureText(line + word).width > cardW - 32) { text(ctx, line, x + 16, ly, 12.5, '#e6f3ff', 'left', 500); ly += 17; line = ''; if (ly > y + cardH - 14) break; }
+      if (ctx.measureText(line + word).width > cardW - 24) { text(ctx, line, x + 12, ly, 11.5, '#e6f3ff', 'left', 500); ly += 15; line = ''; if (ly > y + cardH - 8) break; }
       line += word + ' ';
     }
-    if (line && ly <= y + cardH - 12) text(ctx, line, x + 16, ly, 12.5, '#e6f3ff', 'left', 500);
-    text(ctx, `${i + 1}`, x + cardW - 16, y + 22, 15, sel ? '#ffd76a' : 'rgba(200,230,255,0.65)', 'right', 900);
+    if (line && ly <= y + cardH - 6) text(ctx, line, x + 12, ly, 11.5, '#e6f3ff', 'left', 500);
+    text(ctx, `${i + 1}`, x + cardW - 12, y + 19, 14, sel ? '#ffd76a' : 'rgba(200,230,255,0.65)', 'right', 900);
   });
-  const below = y0 + cardH * 2 + gap + 16;
+  const below = y0 + cardH * 3 + gap * 2 + 12;
   const refit = REFITS.find((r) => r.id === ui.refit) || REFITS[0];
-  panel(ctx, w / 2 - 470, below, 940, 84, 0.62);
-  text(ctx, '↑↓←→ / WASD fly (pull ↓ to climb)  ·  Shift/Ctrl throttle  ·  Space drop parcel  ·  1–6 pick leg', w / 2, below + 22, 15.5, '#ffffff', 'center', 700);
-  text(ctx, `Q refit: ${refit.name} (${refit.desc})   ·   Mouse hold steer   ·   P pause   ·   H help   ·   M mute`, w / 2, below + 48, 15, '#ffd76a', 'center', 700);
+  panel(ctx, w / 2 - 520, below, 1040, 106, 0.62);
+  text(ctx, '↑↓ / WASD fly (pull ↓ to climb)  ·  Shift/Ctrl throttle  ·  Space drop  ·  1–9 0 − = pick leg  ·  ←→ cycle', w / 2, below + 20, 15, '#ffffff', 'center', 700);
+  text(ctx, `Q refit: ${refit.name} (${refit.desc})   ·   C cockpit/chase   ·   Mouse hold steer   ·   P pause   ·   H help   ·   M mute`, w / 2, below + 44, 14.5, '#ffd76a', 'center', 700);
+  const contractLine = ui.contractInfo
+    ? `✉ ${ui.contractInfo.leg.name} · ${ui.contractInfo.leg.route} · ${ui.contractInfo.route.via.length} rings · ${ui.contractInfo.route.drops.length} drops · ${ui.contractInfo.profile} — G next contract · L campaign legs`
+    : '✉ 36 seeded contracts on the board — press G to browse contracts (rings, drops + weather by seed), L for campaign legs';
+  text(ctx, contractLine, w / 2, below + 68, 14, '#9fe8c0', 'center', 700);
   const badgeCount = (ui.badges || []).length;
   const extras = [
     ui.best ? `★ BEST LEG ${ui.best.score} pts · GRADE ${ui.best.grade} · LEG ${ui.best.leg}` : null,
     `🏅 BADGES ${badgeCount}/${BADGES.length}`,
   ].filter(Boolean).join('    ·    ');
-  text(ctx, extras, w / 2, below + 72, 14, '#ffe9a8', 'center', 800);
+  text(ctx, extras, w / 2, below + 92, 14, '#ffe9a8', 'center', 800);
   const pulse = 0.75 + Math.sin(time * 3.4) * 0.25;
-  panel(ctx, w / 2 - 220, below + 90, 440, 46, 0.72);
+  panel(ctx, w / 2 - 220, below + 112, 440, 44, 0.72);
   ctx.globalAlpha = pulse;
-  text(ctx, '▶  Press ENTER to take off', w / 2, below + 113, 25, '#ffd76a', 'center', 900);
+  text(ctx, '▶  Press ENTER to take off', w / 2, below + 134, 25, '#ffd76a', 'center', 900);
   ctx.globalAlpha = 1;
 }
 function drawHelp(ctx, w, h) {
@@ -914,7 +918,7 @@ function drawHelp(ctx, w, h) {
   ];
   lines.forEach((l, i) => text(ctx, l, w / 2, h / 2 - 186 + i * 24, 16, '#e6f3ff', 'center', 500));
   KEYS_HELP.forEach(([k, v], i) => {
-    const y = h / 2 - 66 + i * 23;
+    const y = h / 2 - 74 + i * 20.5;
     text(ctx, k, w / 2 - 40, y, 15, '#ffd76a', 'right', 800);
     text(ctx, v, w / 2 - 18, y, 15, '#ffffff', 'left', 600);
   });
@@ -952,7 +956,8 @@ function drawGrade(ctx, w, h, s, ui) {
   else if (ui.best) text(ctx, `Best leg: ${ui.best.score} pts · grade ${ui.best.grade}`, w / 2, h / 2 + 162, 14, '#bfe9ff', 'center', 700);
   const fresh = ui.freshBadges || [];
   if (fresh.length) text(ctx, `🏅 New badge${fresh.length > 1 ? 's' : ''}: ${fresh.map(badgeName).join(' · ')}  (${(ui.badges || []).length}/${BADGES.length})`, w / 2, h / 2 + 188, 15.5, '#ffe9a8', 'center', 800);
-  const next = s.legIndex < LEGS.length - 1 ? `Press ENTER for ${LEGS[s.legIndex + 1].name}` : 'All 6 legs flown! Press ENTER to fly the dawn post again';
+  const next = s.contract ? `Press ENTER for Contract ${String((s.contract.index + 1) % 36 + 1).padStart(2, '0')} · T title for campaign legs`
+    : s.legIndex < LEGS.length - 1 ? `Press ENTER for ${LEGS[s.legIndex + 1].name}` : 'All 12 legs flown! Press ENTER to fly the dawn post again';
   text(ctx, next, w / 2, h / 2 + 216, 18, '#ffd76a', 'center', 800);
   text(ctx, 'R replay leg · T title', w / 2, h / 2 + 244, 14, '#bfe9ff', 'center', 600);
 }
