@@ -1,11 +1,11 @@
-# Kestrel Courier — Archipelago Air Post: 6 mail legs, 50 sky-rings, 11 parcel drops, storm + fog + night landings, 12 badges, 4 refits
+# Kestrel Courier — Archipelago Air Post: 6 mail legs, cockpit + chase cameras, storm/fog/night landings, 12 badges, 4 refits
 
 [![make.fun · best-flight-game-20261220-1200](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/CherlyLucy/kestrel-courier-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/CherlyLucy/kestrel-courier-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A chase-view flight game about flying the mail over a ten-island archipelago.
+A flight game about flying the mail over a ten-island archipelago, in chase view or from the pilot's seat: press `C` for the cockpit camera — lit six-pack gauges (airspeed, attitude, altimeter, heading, VSI, fuel), throttle quadrant and a yoke that banks with the aircraft.
 Take off from a grass strip, thread glowing sky-rings over peaks and harbours,
 drop parcels onto amber beacons (lead the target — parcels drift with the wind),
 dodge birds and storm cells, and put the Kestrel down gently on the destination
@@ -50,6 +50,7 @@ via the vendored `vendor/makefun-game.ts`.
 | Touch buttons | bank, pitch, throttle, drop (shown on touch devices) |
 | 1–6, Enter | pick a leg, take off / confirm |
 | Q | cycle airframe refit (title screen) |
+| C | cockpit / chase camera |
 | P / Esc | pause |
 | H | help overlay |
 | M | mute |
@@ -156,7 +157,7 @@ game/src/main.js       screens, fixed-step loop, wiring
 main.ts                hand-in: copies game/ + screenshots/, writes dossier.json
 serve.ts               local static server for game/
 shots.json             screenshot staging queries
-screenshots/           1-cover, 2-title, 3-storm, 4-grade (first is the cover)
+screenshots/           1-cover, 2-title, 3-storm, 4-cockpit view (first is the cover)
 vendor/makefun-game.ts make.fun dossier library (kit copy, unchanged)
 ```
 
