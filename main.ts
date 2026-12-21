@@ -1,11 +1,11 @@
-// Kestrel Courier — Archipelago Air Post: 6 mail legs, 50 sky-rings, 11 parcel drops, storm + fog + night landings, 12 badges, 4 refits
+// Kestrel Courier — Archipelago Air Post: 12 mail legs, 114 sky-rings, 27 parcel drops, 36 seeded contracts, storm + fog + night landings, 18 badges, 6 refits, cockpit + chase cameras
 // Entered in make.fun best-flight-game-20261220-1200.
 // The game is this directory's game/ folder: plain static files (game/index.html plus ES
 // modules under game/src/), no library, no build step, no network request. This program
 // hands it in: it copies game/ and screenshots/ from beside this file to /output and writes
 // /output/dossier.json, the summary the judge reads, with the vendored make.fun library.
-// Screenshots: 1-cover (chase view threading a ring over Gullspire), 2-title (6-leg briefing, refits, badges),
-// 3-storm (night lantern run in a storm cell), 4-grade (Leg 6 delivered, new badges) — staged via ?shot= in game/src/shots.js.
+// Screenshots: 1-cover (chase view threading a ring over Gullspire), 2-title (12-leg board, contract board, refits, badges),
+// 3-storm (night lantern run in a storm cell), 4-grade (cockpit camera, lit six-pack gauges) — staged via ?shot= in game/src/shots.js.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
