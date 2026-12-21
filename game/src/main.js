@@ -19,7 +19,7 @@ const shot = params.get('shot');
 let state, screen = 'title', selectedLeg = 0, campaignScore = 0, refitId = 'standard';
 const sound = new SoundBank();
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-const ui = { screen, selectedLeg, muted: false, best: loadBest(storage), newBest: false, refit: refitId, badges: loadBadges(storage), freshBadges: [], touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
+const ui = { screen, selectedLeg, camera: 'chase', muted: false, best: loadBest(storage), newBest: false, refit: refitId, badges: loadBadges(storage), freshBadges: [], touch: matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window };
 
 function attractState(leg) {
   const s = createGame(seed, leg, 0, refitId);
@@ -41,6 +41,7 @@ if (shot) {
   if (staged.badges) ui.badges = staged.badges;
   if (staged.freshBadges) ui.freshBadges = staged.freshBadges;
   if (staged.best) ui.best = staged.best;
+  if (staged.camera) ui.camera = staged.camera;
 } else {
   state = attractState(0);
 }
@@ -57,12 +58,14 @@ function onAction(key) {
     else if (key === 'enter' || key === ' ') startLeg(selectedLeg, 0);
     else if (key === 'h') screen = 'help';
   } else if (screen === 'playing') {
-    if (key === 'p' || key === 'escape') screen = 'paused';
+    if (key === 'c') ui.camera = ui.camera === 'cockpit' ? 'chase' : 'cockpit';
+    else if (key === 'p' || key === 'escape') screen = 'paused';
     else if (key === 'h') screen = 'help';
     else if (key === 'r') startLeg(state.legIndex, campaignScore);
     else if (key === 't') { screen = 'title'; state = attractState(selectedLeg); }
   } else if (screen === 'paused') {
-    if (key === 'p' || key === 'escape' || key === 'enter') screen = 'playing';
+    if (key === 'c') ui.camera = ui.camera === 'cockpit' ? 'chase' : 'cockpit';
+    else if (key === 'p' || key === 'escape' || key === 'enter') screen = 'playing';
     else if (key === 'r') startLeg(state.legIndex, campaignScore);
     else if (key === 't') { screen = 'title'; state = attractState(selectedLeg); }
   } else if (screen === 'help') {

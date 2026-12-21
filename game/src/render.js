@@ -1,4 +1,4 @@
-// Kestrel Courier renderer: chase-view pseudo-3D canvas. World points are projected
+// Kestrel Courier renderer: chase + cockpit pseudo-3D canvas (C toggles camera). World points are projected
 // through a pinhole camera aligned with the aircraft heading; scenery is layered
 // far-to-near (sky, sea, islands, rings, aircraft) with a lit instrument HUD on top.
 import { ISLANDS, RUNWAYS, terrainHeight, currentObjective, landingGuidance } from './world.js';
@@ -565,11 +565,122 @@ function bar(ctx, x, y, w, frac, color, label, value) {
   rr(ctx, x + 52, y - 6, Math.max(0, w * clamp(frac, 0, 1)), 12, 6); ctx.fillStyle = color; ctx.fill();
   text(ctx, value, x + 60 + w, y, 12, '#eaf6ff', 'left', 700);
 }
+// ---- cockpit camera -------------------------------------------------------------
+// Pilot's seat: windshield frame, engine cowling + prop blur, and a lit six-pack
+// panel (airspeed, attitude, altimeter, heading, VSI, fuel/hull) with a yoke that
+// banks with the aircraft. Every gauge reads the live sim state.
+function gauge(ctx, cx, cy, r, label, value, frac, color) {
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
+  ctx.fillStyle = '#0d1a2c'; ctx.fill();
+  ctx.strokeStyle = 'rgba(160,220,255,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * 0.75 + i * Math.PI * 1.5 / 10;
+    ctx.strokeStyle = i % 5 === 0 ? '#ffe9a8' : 'rgba(200,230,255,0.6)';
+    ctx.lineWidth = i % 5 === 0 ? 2.4 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8);
+    ctx.lineTo(cx + Math.cos(a) * r * 0.93, cy + Math.sin(a) * r * 0.93);
+    ctx.stroke();
+  }
+  const na = Math.PI * 0.75 + clamp(frac, 0, 1) * Math.PI * 1.5;
+  ctx.strokeStyle = color; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(na) * r * 0.78, cy + Math.sin(na) * r * 0.78); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, 7); ctx.fillStyle = '#ffd76a'; ctx.fill();
+  text(ctx, label, cx, cy + r * 0.52, 11, '#9fd0f2', 'center', 800);
+  text(ctx, value, cx, cy - r * 0.42, 15, '#ffffff', 'center', 800);
+}
+function drawCockpit(ctx, w, h, s, time) {
+  const dashH = Math.min(218, h * 0.3), dashY = h - dashH;
+  // Windshield frame: pillars + header, glass glare.
+  ctx.fillStyle = '#13273f';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(w * 0.085, 0); ctx.lineTo(w * 0.16, dashY); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(w, 0); ctx.lineTo(w * 0.915, 0); ctx.lineTo(w * 0.84, dashY); ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+  ctx.fillRect(0, 0, w, h * 0.045);
+  ctx.fillStyle = 'rgba(190,230,255,0.07)';
+  ctx.beginPath(); ctx.moveTo(w * 0.2, 0); ctx.lineTo(w * 0.42, 0); ctx.lineTo(w * 0.3, dashY); ctx.lineTo(w * 0.14, dashY); ctx.closePath(); ctx.fill();
+  // Engine cowling + spinning prop blur ahead of the panel.
+  const noseY = dashY + 4;
+  ctx.fillStyle = '#274b6d';
+  ctx.beginPath(); ctx.ellipse(w / 2, noseY + 26, w * 0.13, 44, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#ffd76a'; ctx.fillRect(w / 2 - w * 0.13, noseY + 22, w * 0.26, 5);
+  ctx.save(); ctx.translate(w / 2, noseY - 6);
+  ctx.fillStyle = 'rgba(230,245,255,0.13)';
+  ctx.beginPath(); ctx.ellipse(0, 0, 16, Math.min(120, h * 0.17), 0, 0, 7); ctx.fill();
+  ctx.rotate(time * 40 % (Math.PI * 2));
+  ctx.fillStyle = 'rgba(20,34,52,0.28)';
+  ctx.fillRect(-5, -Math.min(118, h * 0.165), 10, Math.min(236, h * 0.33));
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(w / 2, noseY - 6, 11, 0, 7); ctx.fillStyle = '#e8f4ff'; ctx.fill();
+  ctx.strokeStyle = '#274b6d'; ctx.lineWidth = 3; ctx.stroke();
+  // Dashboard.
+  const g = ctx.createLinearGradient(0, dashY, 0, h);
+  g.addColorStop(0, '#1b3350'); g.addColorStop(1, '#0a1828');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.06, h); ctx.lineTo(w * 0.1, dashY + 18);
+  ctx.quadraticCurveTo(w / 2, dashY - 26, w * 0.9, dashY + 18);
+  ctx.lineTo(w * 0.94, h); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(160,220,255,0.4)'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, 'KESTREL KC-7 · COCKPIT — C for chase', w / 2, dashY + 16, 12.5, '#ffd76a', 'center', 800);
+  // Six-pack gauges.
+  const r = Math.min(52, dashH * 0.27), cy = dashY + dashH * 0.52;
+  const headingDeg = ((s.heading * 180 / Math.PI) % 360 + 360) % 360;
+  gauge(ctx, w * 0.2, cy, r, 'AIRSPEED km/h', `${Math.round(s.speed * 3.6)}`, s.speed * 3.6 / 400, '#5ec8e8');
+  // Attitude ball.
+  const ax = w * 0.335, ay = cy;
+  ctx.save(); ctx.beginPath(); ctx.arc(ax, ay, r, 0, 7); ctx.clip();
+  ctx.translate(ax, ay); ctx.rotate(-s.roll * 0.8);
+  ctx.fillStyle = '#3d7ab8'; ctx.fillRect(-r * 1.4, -r * 1.4 + s.pitch * r * 1.6, r * 2.8, r * 1.4);
+  ctx.fillStyle = '#7a5a38'; ctx.fillRect(-r * 1.4, s.pitch * r * 1.6, r * 2.8, r * 1.4);
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-r * 1.4, s.pitch * r * 1.6); ctx.lineTo(r * 1.4, s.pitch * r * 1.6); ctx.stroke();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(ax, ay, r, 0, 7);
+  ctx.strokeStyle = 'rgba(160,220,255,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(ax - r * 0.62, ay); ctx.lineTo(ax - r * 0.2, ay); ctx.lineTo(ax, ay + 7);
+  ctx.lineTo(ax + r * 0.2, ay); ctx.lineTo(ax + r * 0.62, ay); ctx.stroke();
+  text(ctx, 'ATTITUDE', ax, ay + r * 0.52, 11, '#9fd0f2', 'center', 800);
+  gauge(ctx, w * 0.47, cy, r, 'ALTITUDE m', `${Math.max(0, Math.round(s.y))}`, s.y / 600, '#7dffb0');
+  gauge(ctx, w * 0.6, cy, r, 'HEADING °', `${String(Math.round(headingDeg)).padStart(3, '0')}`, headingDeg / 360, '#ffd76a');
+  gauge(ctx, w * 0.73, cy, r, 'VERT SPEED', `${s.vspeed >= 0 ? '+' : ''}${s.vspeed.toFixed(1)}`, (s.vspeed + 12) / 24, s.vspeed < -6 ? '#ff7a5e' : '#bfe9ff');
+  gauge(ctx, w * 0.85, cy, r * 0.82, 'FUEL', `${Math.round(s.fuel)}`, s.fuel / 100, s.fuel < 22 ? '#ff6a55' : '#6ad67a');
+  // Throttle quadrant + hull lamp row.
+  const qx = w * 0.115, qy = dashY + dashH * 0.34, qh = dashH * 0.44;
+  panel(ctx, qx - 26, qy - 12, 52, qh + 34, 0.55);
+  ctx.fillStyle = 'rgba(255,215,106,0.25)'; ctx.fillRect(qx - 4, qy, 8, qh);
+  const ty = qy + qh * (1 - s.throttle);
+  ctx.fillStyle = '#ffd76a'; rr(ctx, qx - 17, ty - 8, 34, 16, 6); ctx.fill();
+  text(ctx, 'THR', qx, qy + qh + 14, 11, '#9fd0f2', 'center', 800);
+  text(ctx, `${Math.round(s.throttle * 100)}%`, qx, qy - 22, 13, '#ffffff', 'center', 800);
+  const lamps = [['HULL', s.hull, s.hull, s.hull < 35 ? '#ff6a55' : '#5ec8e8'], ['CARGO', s.cargo, s.cargo * 50, '#ffd76a']];
+  lamps.forEach(([label, shown, val, color], i) => {
+    const lx = w * 0.9, ly = dashY + dashH * (0.36 + i * 0.24);
+    ctx.beginPath(); ctx.arc(lx, ly, 9, 0, 7);
+    ctx.fillStyle = color; ctx.globalAlpha = 0.35 + 0.65 * clamp(val / 100, 0, 1); ctx.fill(); ctx.globalAlpha = 1;
+    text(ctx, `${label} ${Math.round(shown)}`, lx + 16, ly, 12, '#d9f1ff', 'left', 800);
+  });
+  // Yoke: banks with roll, pushes/pulls with pitch.
+  const yx = w / 2, yy = h - dashH * 0.1 + s.pitch * 26;
+  ctx.save(); ctx.translate(yx, yy); ctx.rotate(s.roll * 0.85);
+  ctx.strokeStyle = '#0d1a2c'; ctx.lineWidth = 17; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(0, 0, Math.min(86, w * 0.07), Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+  ctx.strokeStyle = '#3d6b96'; ctx.lineWidth = 11;
+  ctx.beginPath(); ctx.arc(0, 0, Math.min(86, w * 0.07), Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+  ctx.fillStyle = '#13273f'; rr(ctx, -30, -16, 60, 34, 9); ctx.fill();
+  ctx.strokeStyle = 'rgba(160,220,255,0.5)'; ctx.lineWidth = 1.6; ctx.stroke();
+  text(ctx, '✉', 0, 1, 19, '#ffd76a', 'center', 900);
+  ctx.restore();
+  ctx.fillStyle = '#0d1a2c'; ctx.fillRect(yx - 7, yy + 12, 14, h - yy);
+}
+
 function drawHud(ctx, w, h, s, ui, time) {
   const obj = currentObjective(s);
   const headingDeg = ((s.heading * 180 / Math.PI) % 360 + 360) % 360;
-  // Left flight panel.
-  panel(ctx, 16, 16, 252, 198);
+  // Left flight panel (the cockpit dashboard carries these gauges instead).
+  if (ui.camera !== 'cockpit') { panel(ctx, 16, 16, 252, 198);
   text(ctx, `✈ KESTREL KC-7 · ${s.refit.name}`, 32, 40, 13.5, '#ffd76a', 'left', 800);
   text(ctx, `ALT  ${Math.max(0, Math.round(s.y))} m`, 32, 68, 21, '#ffffff', 'left', 800);
   text(ctx, `SPD  ${Math.round(s.speed * 3.6)} km/h`, 32, 94, 21, '#ffffff', 'left', 800);
@@ -577,7 +688,7 @@ function drawHud(ctx, w, h, s, ui, time) {
   text(ctx, `V/S ${s.vspeed >= 0 ? '+' : ''}${s.vspeed.toFixed(1)} m/s`, 140, 118, 15, s.vspeed < -6 ? '#ff9a8a' : '#bfe9ff', 'left', 700);
   bar(ctx, 32, 142, 118, s.throttle, '#ffd76a', 'THR', `${Math.round(s.throttle * 100)}%`);
   bar(ctx, 32, 164, 118, s.fuel / 100, s.fuel < 22 ? '#ff6a55' : '#6ad67a', 'FUEL', `${Math.round(s.fuel)}`);
-  bar(ctx, 32, 186, 118, s.hull / 100, s.hull < 35 ? '#ff6a55' : '#5ec8e8', 'HULL', `${Math.round(s.hull)}`);
+  bar(ctx, 32, 186, 118, s.hull / 100, s.hull < 35 ? '#ff6a55' : '#5ec8e8', 'HULL', `${Math.round(s.hull)}`); }
   // Right score panel.
   panel(ctx, w - 268, 16, 252, 132);
   text(ctx, s.leg.name.toUpperCase(), w - 252, 40, 14, '#ffd76a', 'left', 800);
@@ -619,8 +730,9 @@ function drawHud(ctx, w, h, s, ui, time) {
   // Message toast.
   if (s.messageTime > 0 && s.message) {
     ctx.globalAlpha = clamp(s.messageTime, 0, 1);
-    panel(ctx, w / 2 - 320, h - 86, 640, 42, 0.66);
-    text(ctx, s.message, w / 2, h - 65, 17, '#ffffff', 'center', 700);
+    const toastY = ui.camera === 'cockpit' ? h * 0.6 : h - 86;
+    panel(ctx, w / 2 - 320, toastY, 640, 42, 0.66);
+    text(ctx, s.message, w / 2, toastY + 21, 17, '#ffffff', 'center', 700);
     ctx.globalAlpha = 1;
   }
   if (s.inThermal && s.phase === 'flying') {
@@ -634,8 +746,8 @@ function drawHud(ctx, w, h, s, ui, time) {
       w / 2, h * 0.3, 20, '#ffe9a8', 'center', 800);
   }
   if (obj && obj.type === 'land' && s.phase === 'flying') drawApproach(ctx, w, h, s, time);
-  drawMinimap(ctx, w, h, s, time);
-  drawAttitude(ctx, h, s);
+  if (ui.camera !== 'cockpit') drawMinimap(ctx, w, h, s, time);
+  if (ui.camera !== 'cockpit') drawAttitude(ctx, h, s);
   if (ui.muted) text(ctx, '🔇 M', w - 40, h - 28, 16, '#bfe9ff', 'center', 700);
 }
 // Final-approach cues from the same landingGuidance() the autopilot flies:
@@ -802,7 +914,7 @@ function drawHelp(ctx, w, h) {
   ];
   lines.forEach((l, i) => text(ctx, l, w / 2, h / 2 - 186 + i * 24, 16, '#e6f3ff', 'center', 500));
   KEYS_HELP.forEach(([k, v], i) => {
-    const y = h / 2 - 58 + i * 25;
+    const y = h / 2 - 66 + i * 23;
     text(ctx, k, w / 2 - 40, y, 15, '#ffd76a', 'right', 800);
     text(ctx, v, w / 2 - 18, y, 15, '#ffffff', 'left', 600);
   });
@@ -898,7 +1010,7 @@ export function render(ctx, w, h, s, ui, time) {
   for (const cell of s.storms) drawStorm(ctx, w, h, s, cam, cell, time);
   drawThermals(ctx, s, cam, time);
   drawObjectives(ctx, w, h, s, cam, time);
-  drawPlane(ctx, w, h, s, cam, time);
+  if (ui.camera !== 'cockpit' || ui.screen === 'title') drawPlane(ctx, w, h, s, cam, time);
   ctx.restore();
   // Storm rain streaks + vignette (screen space).
   if (s.inStorm) {
@@ -923,6 +1035,7 @@ export function render(ctx, w, h, s, ui, time) {
     ctx.fillStyle = fg; ctx.fillRect(0, 0, w, h);
   }
 
+  if (ui.camera === 'cockpit' && ui.screen !== 'title') drawCockpit(ctx, w, h, s, time);
   if (ui.screen !== 'title') drawHud(ctx, w, h, s, ui, time);
   if (ui.touch && ui.screen === 'playing') drawTouch(ctx, w, h);
   if (ui.screen === 'title') drawTitle(ctx, w, h, s, ui, time);

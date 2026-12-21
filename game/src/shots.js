@@ -1,4 +1,4 @@
-// Deterministic screenshot staging (?shot=cover|title|storm|grade&seed=N).
+// Deterministic screenshot staging (?shot=cover|title|storm|grade|cockpit&seed=N).
 // Each state is a real game state rendered by the normal renderer — no compositing.
 import { createGame } from './world.js';
 
@@ -34,6 +34,15 @@ export function stageShot(name, seed = 7) {
       badges: ['first-post', 'ring-master', 'bullseye', 'smooth', 'storm-rider', 'fuel-sipper', 'untouched', 'night-owl', 'fog-runner', 'thermal', 'grand-circuit'],
       freshBadges: ['thermal', 'grand-circuit'],
       best: { score: 5138, grade: 'A', leg: 6 } };
+  }
+  if (name === 'cockpit') {
+    // Pilot's seat at dusk, ring ahead over Gullspire: lit gauges, banked yoke.
+    const s = createGame(seed, 0);
+    Object.assign(s, { phase: 'flying', x: 505, y: 188, z: -575, heading: 0.66, pitch: 0.05, roll: 0.2,
+      speed: 72, throttle: 0.78, time: 43, timeOfDay: 0.8, objectiveIndex: 2, ringsHit: 2,
+      score: 950, legScore: 950, fuel: 84, hull: 96, vspeed: 2.4,
+      message: '', messageTime: 0 });
+    return { state: s, screen: 'playing', selectedLeg: 0, camera: 'cockpit' };
   }
   // cover (default): chase view threading toward a ring over Gullspire at first light.
   const s = createGame(seed, 0);

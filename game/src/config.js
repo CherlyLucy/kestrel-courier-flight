@@ -64,5 +64,5 @@ export const KEYS_HELP = [
   ['← → / A D', 'bank left / right'], ['Shift / Ctrl', 'throttle up / down'],
   ['Space', 'drop parcel (or brake on the runway)'], ['Mouse', 'hold & steer toward pointer'],
   ['1–6', 'pick a leg (title)'], ['Q', 'cycle airframe refit (title)'],
-  ['P / Esc', 'pause'], ['H', 'help'], ['M', 'mute'], ['R', 'restart leg'], ['Enter', 'start / confirm'],
+  ['C', 'cockpit / chase camera'], ['P / Esc', 'pause'], ['H', 'help'], ['M', 'mute'], ['R', 'restart leg'], ['Enter', 'start / confirm'],
 ];
